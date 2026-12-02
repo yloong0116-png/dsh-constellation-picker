@@ -12,6 +12,7 @@ export const VENDORS = {
   anthropic: { label: "Claude", icon: "❋", color: "#d97757", soft: "#fdf0e9", ink: "#b4532f" },
   "claude-account": { label: "Claude", icon: "❋", color: "#d97757", soft: "#fdf0e9", ink: "#b4532f" },
   workbuddy: { label: "WorkBuddy", icon: "◇", color: "#f59e0b", soft: "#fff7e6", ink: "#b45309" },
+  magpie: { label: "Magpie", icon: "♬", color: "#d946ef", soft: "#fdf4ff", ink: "#a21caf" },
   default: { label: "Provider", icon: "◇", color: "#64748b", soft: "#f1f5f9", ink: "#475569" },
 };
 

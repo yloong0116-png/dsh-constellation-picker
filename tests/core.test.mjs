@@ -72,6 +72,58 @@ test("toProviders: appends ghost columns for expected vendors", () => {
   assert.ok(!providers.some((column) => column.ghost && column.vendor.label === "DeepSeek"));
 });
 
+test("toProviders: retains every connected route group beyond the placeholder limit", () => {
+  const groups = Array.from({ length: 8 }, (_, index) => ({
+    id: index === 7 ? "magpie" : `route-${index + 1}`,
+    name: index === 7 ? "Magpie" : `Route ${index + 1}`,
+    models: [{ id: index === 7 ? "group/smart-split" : `model-${index + 1}`, name: `Model ${index + 1}` }],
+  }));
+  const providers = toProviders(toChoices(groups));
+  assert.equal(providers.filter((column) => !column.ghost).length, 8);
+  assert.ok(providers.some((column) => column.id === "magpie"));
+});
+
+test("toChoices: a provider exposing routing groups lists only the groups", () => {
+  const choices = toChoices([
+    {
+      id: "magpie",
+      name: "Magpie",
+      models: [
+        { id: "group/smart-split", name: "难题给强模型，简单的给便宜模型 · routing group" },
+        { id: "group/default-auto", name: "Default-Auto · routing group" },
+        { id: "auto/kimi-k3", name: "Kimi K3 · routing group" },
+        { id: "workbuddy-ai/hy4flash-free", name: "Hy4 flash" },
+      ],
+    },
+    { id: "google", name: "Google", models: [{ id: "gemini-pro-latest", name: "Gemini Pro" }] },
+  ]);
+  const magpie = choices.filter((choice) => choice.provider === "magpie");
+  assert.deepEqual(magpie.map((choice) => choice.model), ["group/smart-split", "group/default-auto"]);
+  assert.equal(magpie[0].name, "难题给强模型，简单的给便宜模型");
+  assert.ok(magpie.every((choice) => choice.routeGroup));
+  assert.equal(choices.filter((choice) => choice.provider === "google").length, 1);
+});
+
+test("toProviders: a provider with only inner models contributes no column", () => {
+  const providers = toProviders(
+    toChoices([
+      { id: "magpie", name: "Magpie", models: [{ id: "group/smart-split", name: "难题给强模型 · routing group" }] },
+      { id: "magpie-responses", name: "Magpie · Responses", models: [{ id: "codex/gpt-6-luna", name: "GPT-6 Luna" }] },
+    ]),
+  );
+  assert.deepEqual(providers.filter((column) => !column.ghost).map((column) => column.id), ["magpie"]);
+});
+
+test("toChoices: inner routes are hidden even when the host splits them per vendor", () => {
+  const choices = toChoices([
+    { id: "workbuddy-ai", name: "WorkBuddy", models: [{ id: "workbuddy-ai/hy4flash-free", name: "Hy4 flash" }] },
+    { id: "auto", name: "Auto", models: [{ id: "auto/fast", name: "Fast" }] },
+    { id: "magpie", name: "Magpie", models: [{ id: "group/smart-split", name: "难题给强模型 · routing group" }] },
+    { id: "google", name: "Google", models: [{ id: "gemini-pro-latest", name: "Gemini Pro" }] },
+  ]);
+  assert.deepEqual(choices.map((choice) => choice.model), ["group/smart-split", "gemini-pro-latest"]);
+});
+
 test("filterChoices: matches model, vendor and provider name", () => {
   const choices = toChoices([
     { id: "openai", name: "OpenAI", models: [{ id: "gpt-5", name: "GPT-5" }] },
