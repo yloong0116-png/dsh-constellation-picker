@@ -30,6 +30,7 @@ export function createPickerController({ directory, select, load }) {
       status: state?.status ?? "ready",
       error: state?.error ?? null,
       groups: state?.groups || [],
+      failures: state?.failures || [],
       current: state?.current ?? null,
       choices,
       providers: toProviders(choices),
