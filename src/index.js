@@ -11,7 +11,7 @@
 import { VENDORS } from "./core/vendor.js";
 import { TIERS } from "./core/classifier.js";
 import { effortsOf, effortLabel } from "./core/reasoning.js";
-import { toChoices, toProviders, filterChoices } from "./core/catalog.js";
+import { toChoices, toProviders, filterChoices, toWarnings, choiceKey, choiceOf } from "./core/catalog.js";
 import { seatBox, panelBox, positionedBodyOrigin } from "./core/positioning.js";
 import { createBurstGuard } from "./core/burst.js";
 import { detectContainingBlock } from "./core/containing-block.js";
@@ -92,7 +92,8 @@ window.__ModuleLoader__.load({
   padding:0 2px 5px;border-bottom:1px solid #f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pcm-colhead i{width:7px;height:7px;border-radius:999px;flex:0 0 auto}
 .pcm-colhead span{overflow:hidden;text-overflow:ellipsis}
-.pcm-cell{display:flex;flex-direction:column;gap:5px;min-height:56px}
+.pcm-cell{display:flex;flex-direction:column;gap:5px}
+.pcm-cell .pcm-card.ghost{min-height:52px;justify-content:center}
 .pcm-card{position:relative;border-radius:11px;padding:6px 8px 7px;border:1px solid rgba(15,23,42,.1);
   background:#fff;cursor:pointer;transition:transform .14s ease,box-shadow .16s,border-color .16s,opacity .16s;
   overflow:hidden;text-align:left}
@@ -143,6 +144,8 @@ window.__ModuleLoader__.load({
 .pcm-bars i{width:3px;border-radius:1.5px;background:#e2e8f0;display:block}
 .pcm-bars i.on{background:#2563eb}
 .pcm-err{padding:7px 9px;border-radius:9px;background:#fef2f2;color:#b91c1c;font-size:11px;margin-bottom:6px}
+.pcm-warn{padding:7px 9px;border-radius:9px;background:#fffbeb;color:#92400e;font-size:11px;margin-bottom:6px}
+.pcm-panel.dark .pcm-warn{background:#3a2a0a;color:#fcd34d}
 .pcm-search{margin:12px 0 2px}
 .pcm-search input{width:100%;box-sizing:border-box;height:30px;padding:0 10px;border-radius:9px;
   border:1px solid rgba(15,23,42,.12);background:#f8fafc;font-size:12px;color:#0f172a;outline:none;
@@ -205,6 +208,13 @@ window.__ModuleLoader__.load({
 .pcm-back{flex:0 0 auto;width:20px;height:20px;border:0;border-radius:7px;background:transparent;
   color:var(--pcm-muted,#94a3b8);cursor:pointer;font-size:12px;line-height:1;padding:0}
 .pcm-back:hover{background:var(--pcm-hover,#f1f5f9);color:var(--pcm-menu-fg,#0f172a)}
+.pcm-routes{display:flex;flex-wrap:wrap;gap:5px;padding:2px 0 8px;margin-bottom:4px;border-bottom:1px solid var(--pcm-border,#f1f5f9)}
+.pcm-route{padding:3px 8px;border-radius:999px;border:1px solid var(--pcm-border,rgba(15,23,42,.1));
+  background:transparent;color:var(--pcm-menu-muted,#64748b);font-size:10.5px;line-height:1.4;cursor:pointer;
+  font-family:inherit;transition:background .14s,color .14s,border-color .14s}
+.pcm-route:hover{background:var(--pcm-hover,#f6f8fb);color:var(--pcm-menu-fg,#0f172a)}
+.pcm-route.on{background:var(--pcm-glow,rgba(37,99,235,.14));border-color:var(--pcm-bar-on,#2563eb);
+  color:var(--pcm-opt-on-fg,#1d4ed8);font-weight:600}
 
 /* bubble text must follow the menu tokens, never the always-black card name */
 .pcm-menu{color:var(--pcm-menu-fg,#0f172a)}
@@ -253,8 +263,8 @@ window.__ModuleLoader__.load({
 
       const [open, setOpen] = useState(false);
       const [closing, setClosing] = useState(false);
-      const [hovered, setHovered] = useState(null); // { provider, model }
-      const [submenu, setSubmenu] = useState(null); // { provider, model, rect }
+      const [hovered, setHovered] = useState(null); // choice key
+      const [submenu, setSubmenu] = useState(null); // { key, routeIndex, rect }
       const [error, setError] = useState(null);
       const [seat, setSeat] = useState(null);
       const [theme, setTheme] = useState({ dark: false });
@@ -633,33 +643,42 @@ window.__ModuleLoader__.load({
 
       const providers = state.providers;
 
-      const current = state.current;
-      const currentChoice = useMemo(() => {
-        if (!current) return null;
-        return choices.find((c) => c.provider === current.provider && c.model === current.model) || null;
-      }, [choices, current]);
+      const warnings = toWarnings(state.failures);
 
-      const effortLabel = (choice, effortId) => {
-        const efforts = (choice && choice.reasoning && choice.reasoning.efforts) || [];
-        if (!efforts.length) return "固定深度";
-        const id = effortId !== undefined ? effortId : choice.reasoning.defaultEffort;
-        if (id === undefined) return "默认";
-        const found = efforts.find((e) => e.id === id);
-        return found ? found.name : String(id);
+      const current = state.current;
+      const currentChoice = useMemo(
+        () => choiceOf(choices, current),
+        [choices, current],
+      );
+
+      /** Is this card the one that owns the active selection? */
+      const ownsCurrent = (choice) =>
+        Boolean(
+          current &&
+            (choice.routes || []).some(
+              (route) => route.provider === current.provider && route.model === current.model,
+            ),
+        );
+
+      // `effortLabel` / `effortsOf` come from core/reasoning.js; the UI must not
+      // keep a second copy that can drift (it used to cap the list at four).
+
+      /** Card subtitle: where the route comes from, then its reasoning depth. */
+      const sublineOf = (choice) => {
+        const depth =
+          (choice.reasoning?.efforts?.length || 0) > 0 ? `${choice.reasoning.efforts.length} 档思考` : "固定深度";
+        const origin = choice.routeGroup ? "路由组" : choice.channel;
+        const extra = (choice.routes?.length || 0) > 1 ? `${choice.routes.length} 线路` : "";
+        return [origin, depth, extra].filter(Boolean).join(" · ");
       };
 
-      const effortsOf = (choice) => {
-        const efforts = (choice && choice.reasoning && choice.reasoning.efforts) || [];
-        return efforts.slice(0, 4).map((effort, index) => {
-          const tier = EFFORT_TIERS[index];
-          const same = tier && String(effort.name).toLowerCase() === tier.name.toLowerCase();
-          return {
-            id: effort.id,
-            label: same ? tier.name : effort.name,
-            sub: tier && /^(minimal|low|medium|high|extra|max)$/i.test(effort.name) ? tier.sub : "自定义推理预算",
-            bars: Math.max(1, Math.round(((index + 1) / efforts.length) * 4)),
-          };
-        });
+      /** Which route inside a merged card is selected right now, if any. */
+      const routeIndexFor = (choice) => {
+        if (!current) return 0;
+        const index = (choice.routes || []).findIndex(
+          (route) => route.provider === current.provider && route.model === current.model,
+        );
+        return index < 0 ? 0 : index;
       };
 
       const quickChoices = useMemo(() => {
@@ -674,7 +693,7 @@ window.__ModuleLoader__.load({
       }, [choices, providers]);
 
       const previewChoice = hovered
-        ? choices.find((c) => c.provider === hovered.provider && c.model === hovered.model) || currentChoice
+        ? choices.find((c) => choiceKey(c) === hovered) || currentChoice
         : currentChoice;
       const previewVendor = previewChoice ? previewChoice.vendor : providers[0] ? providers[0].vendor : VENDORS.default;
       const previewTier = previewChoice ? TIERS.find((t) => t.key === previewChoice.tier) : null;
@@ -818,15 +837,15 @@ window.__ModuleLoader__.load({
           if (event.key === "Enter") {
             event.preventDefault();
             if (submenu) {
-              const choice = choices.find((c) => c.provider === submenu.provider && c.model === submenu.model);
-              const tier = choice ? effortsOf(choice)[subCursor] : null;
-              if (choice && tier) accept(choice, tier.id);
+              const choice = choices.find((c) => choiceKey(c) === submenu.key);
+              const route = choice ? (choice.routes || [])[submenu.routeIndex || 0] : null;
+              const tier = route ? effortsOf({ reasoning: route.reasoning })[subCursor] : null;
+              if (route && tier) accept(route, tier.id);
               return;
             }
             const choice = visibleChoices[cursor >= 0 ? cursor : 0];
             if (!choice) return;
-            const key = `${choice.provider}/${choice.model}`;
-            const node = cardRefs.current[key] || triggerRef.current;
+            const node = cardRefs.current[choiceKey(choice)] || triggerRef.current;
             if (effortsOf(choice).length) setSubCursor(0);
             openChoice(choice, node);
           }
@@ -835,9 +854,13 @@ window.__ModuleLoader__.load({
         return () => document.removeEventListener("keydown", onKey, true);
       }, [open, submenu, cursor, subCursor, visibleChoices]);
 
-      const accept = async (choice, effortId) => {
-        if (!choice) return;
-        const selection = { provider: choice.provider, model: choice.model };
+      /**
+       * Switch model. Takes a route (`{ provider, model }`) — a merged card can
+       * stand for several channels of the same model.
+       */
+      const accept = async (route, effortId) => {
+        if (!route) return;
+        const selection = { provider: route.provider, model: route.model };
         if (effortId !== undefined) selection.reasoningEffort = effortId;
         try {
           const result = await select(selection);
@@ -855,18 +878,22 @@ window.__ModuleLoader__.load({
 
       const openChoice = (choice, node) => {
         if (locked || !choice) return;
+        const key = choiceKey(choice);
         // Same card again → treat as "cancel this bubble".
-        if (submenu && submenu.provider === choice.provider && submenu.model === choice.model) {
+        if (submenu && submenu.key === key) {
           setSubmenu(null);
           return;
         }
-        const efforts = (choice.reasoning && choice.reasoning.efforts) || [];
+        const routes = choice.routes || [];
+        const routeIndex = routeIndexFor(choice);
+        const route = routes[routeIndex] || choice;
+        const efforts = (route.reasoning && route.reasoning.efforts) || [];
         if (!efforts.length) {
-          accept(choice);
+          accept(route);
           return;
         }
         const rect = node.getBoundingClientRect();
-        setSubmenu({ provider: choice.provider, model: choice.model, rect });
+        setSubmenu({ key, routeIndex, rect });
       };
 
       // ── trigger
@@ -953,8 +980,14 @@ window.__ModuleLoader__.load({
             previewChoice && (previewChoice.reasoning?.efforts?.length || 0) > 0
               ? h("span", { className: "pcm-tag" }, `${previewChoice.reasoning.efforts.length} 档思考`)
               : h("span", { className: "pcm-tag" }, "固定深度"),
+            previewChoice && (previewChoice.routes?.length || 0) > 1
+              ? h("span", { className: "pcm-tag" }, `${previewChoice.routes.length} 线路`)
+              : null,
             ...(previewChoice ? previewChoice.badges.map((badge) => h("span", { key: badge, className: "pcm-tag" }, badge)) : []),
-            currentChoice && previewChoice && currentChoice.model === previewChoice.model && currentChoice.provider === previewChoice.provider
+            previewChoice && previewChoice.rate
+              ? h("span", { className: "pcm-tag", style: { background: "#fdf4ff", color: "#a21caf" } }, `倍率 ${previewChoice.rate}`)
+              : null,
+            currentChoice && previewChoice && ownsCurrent(previewChoice)
               ? h("span", { className: "pcm-tag", style: { background: "#eff6ff", color: "#1d4ed8" } }, "当前使用")
               : null,
           ),
@@ -962,7 +995,13 @@ window.__ModuleLoader__.load({
             "div",
             { className: "pcm-desc" },
             previewChoice
-              ? `${previewChoice.providerName} · ${previewTier ? previewTier.hint : "综合能力"}${previewChoice.badges.length ? ` · ${previewChoice.badges.join(" / ")}` : ""}`
+              ? [
+                  previewChoice.routeGroup ? "路由组" : previewChoice.providerName,
+                  previewChoice.routeGroup ? "" : previewChoice.channel,
+                  previewTier ? previewTier.hint : "综合能力",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") + (previewChoice.badges.length ? ` · ${previewChoice.badges.join(" / ")}` : "")
               : "该厂商尚未接入：把模型加进目录后会自动出现在这一列。",
           ),
         ),
@@ -975,24 +1014,64 @@ window.__ModuleLoader__.load({
           h(
             "button",
             {
-              key: `${choice.provider}/${choice.model}`,
+              key: choiceKey(choice),
               type: "button",
               className: "pcm-pill",
-              onMouseEnter: () => setHovered({ provider: choice.provider, model: choice.model }),
-              onClick: () => openChoice(choice, cardRefs.current[`${choice.provider}/${choice.model}`] || triggerRef.current),
+              onMouseEnter: () => setHovered(choiceKey(choice)),
+              onClick: () => openChoice(choice, cardRefs.current[choiceKey(choice)] || triggerRef.current),
             },
             h("i", { className: "dot", style: { background: choice.vendor.color } }),
-            h("span", null, choice.routeGroup ? "路由组 · " + choice.name : choice.name),
+            h("span", null, choice.routeGroup ? "路由组 · " + choice.name : choice.channel ? `${choice.name} · ${choice.channel}` : choice.name),
             h("span", { style: { color: "#94a3b8" } }, TIERS.find((t) => t.key === choice.tier)?.label || ""),
           ),
         ),
       );
 
+      /** One model card. */
+      const cardOf = (choice) => {
+        const key = choiceKey(choice);
+        const selected = ownsCurrent(choice);
+        return h(
+          "button",
+          {
+            key,
+            type: "button",
+            ref: (node) => {
+              if (node) cardRefs.current[key] = node;
+            },
+            className: `pcm-card${selected ? " sel" : ""}${cursor >= 0 && visibleChoices[cursor] === choice ? " hot" : ""}`,
+            style: {
+              background: selected ? choice.vendor.soft : "#fff",
+              borderColor: selected ? "#2563eb" : `${choice.vendor.color}44`,
+              boxShadow: selected ? undefined : `inset 0 0 0 1px ${choice.vendor.color}12`,
+            },
+            onMouseEnter: () => setHovered(key),
+            onClick: () => openChoice(choice, cardRefs.current[key]),
+          },
+          h("span", { className: "nm" }, choice.name),
+          h("span", { className: "sub" }, sublineOf(choice)),
+          choice.badges.length || choice.rate
+            ? h(
+                "span",
+                { className: "bd" },
+                [
+                  ...(choice.rate ? [h("i", { key: "rate", style: { background: "rgba(217,70,239,.14)", color: "#a21caf" } }, choice.rate)] : []),
+                  ...choice.badges.map((badge) => h("i", { key: badge }, badge)),
+                ],
+              )
+            : null,
+        );
+      };
+
       const matrix = h(
         "div",
         { className: "pcm-matrix", onMouseLeave: () => setHovered(null), style: { gridTemplateColumns: `repeat(${Math.max(providers.length, 6)},132px)` } },
-        providers.map((column) =>
-          h(
+        providers.map((column) => {
+          // Cards pack from the top of the column. A tier with no model must not
+          // reserve a row, or every column starts at a different height.
+          const mine = column.models.filter((choice) => visibleChoices.includes(choice));
+          const ordered = TIERS.flatMap((tier) => mine.filter((choice) => choice.tier === tier.key));
+          return h(
             "div",
             { key: column.id, className: "pcm-col" },
             h(
@@ -1001,66 +1080,24 @@ window.__ModuleLoader__.load({
               h("i", { style: { background: column.vendor.color } }),
               h("span", null, column.vendor.label),
             ),
-            TIERS.map((tier) => {
-              const cells = column.models.filter((choice) => choice.tier === tier.key && visibleChoices.includes(choice));
-              return h(
-                "div",
-                { key: tier.key, className: "pcm-cell" },
-                cells.length
-                  ? cells.map((choice) => {
-                      const key = `${choice.provider}/${choice.model}`;
-                      const selected =
-                        currentChoice && currentChoice.provider === choice.provider && currentChoice.model === choice.model;
-                      return h(
-                        "button",
-                        {
-                          key,
-                          type: "button",
-                          ref: (node) => {
-                            if (node) cardRefs.current[key] = node;
-                          },
-                          className: `pcm-card${selected ? " sel" : ""}${cursor >= 0 && visibleChoices[cursor] === choice ? " hot" : ""}`,
-                          style: {
-                            background: selected ? choice.vendor.soft : "#fff",
-                            borderColor: selected ? "#2563eb" : `${choice.vendor.color}44`,
-                            boxShadow: selected ? undefined : `inset 0 0 0 1px ${choice.vendor.color}12`,
-                          },
-                          onMouseEnter: () => setHovered({ provider: choice.provider, model: choice.model }),
-                          onClick: () => openChoice(choice, cardRefs.current[key]),
-                        },
-                        h("span", { className: "nm" }, choice.name),
-                        h(
-                          "span",
-                          { className: "sub" },
-                          (choice.reasoning?.efforts?.length || 0) > 0
-                            ? `${choice.reasoning.efforts.length} 档思考`
-                            : "固定深度",
-                        ),
-                        choice.badges.length
-                          ? h(
-                              "span",
-                              { className: "bd" },
-                              choice.badges.map((badge) => h("i", { key: badge }, badge)),
-                            )
-                          : null,
-                      );
-                    })
-                  : column.ghost
-                    ? h(
-                        "button",
-                        {
-                          type: "button",
-                          className: "pcm-card ghost",
-                          onMouseEnter: () => setHovered(null),
-                        },
-                        h("span", { className: "nm" }, "未接入"),
-                        h("span", { className: "sub" }, tier.label),
-                      )
-                    : null,
-              );
-            }),
-          ),
-        ),
+            column.ghost
+              ? TIERS.map((tier) =>
+                  h(
+                    "div",
+                    { key: tier.key, className: "pcm-cell" },
+                    h(
+                      "button",
+                      { type: "button", className: "pcm-card ghost", onMouseEnter: () => setHovered(null) },
+                      h("span", { className: "nm" }, "未接入"),
+                      h("span", { className: "sub" }, tier.label),
+                    ),
+                  ),
+                )
+              : ordered.length
+                ? h("div", { className: "pcm-cell" }, ordered.map(cardOf))
+                : null,
+          );
+        }),
       );
 
       const matrixViewport = h("div", { className: "pcm-matrix-viewport" }, matrix);
@@ -1079,7 +1116,7 @@ window.__ModuleLoader__.load({
         h(
           "span",
           { className: "pcm-count" },
-          `${choices.length ? providers.filter((p) => !p.ghost).length : 0} Providers · ${choices.length} Models`,
+          `${choices.length ? providers.filter((p) => !p.ghost).length : 0} 厂商 · ${choices.length} 模型`,
         ),
       );
       const panel = h(
@@ -1125,7 +1162,7 @@ window.__ModuleLoader__.load({
             ref: searchRef,
             type: "search",
             value: query,
-            placeholder: "搜索模型 / 厂商…（↑↓ 选择，Enter 确认）",
+            placeholder: "搜索模型 / 厂商 / 渠道…（↑↓ 选择，Enter 确认）",
             onChange: (event) => {
               setQuery(event.target.value);
               setCursor(-1);
@@ -1134,6 +1171,13 @@ window.__ModuleLoader__.load({
         ),
         quick,
         error ? h("div", { className: "pcm-err" }, error) : null,
+        warnings.length
+          ? h(
+              "div",
+              { className: "pcm-warn" },
+              warnings.map((warning) => h("div", { key: warning.id || warning.text }, warning.text)),
+            )
+          : null,
         matrixViewport,
         visibleChoices.length === 0
           ? h("div", { className: "pcm-empty" }, "没有匹配的模型，换个关键词试试")
@@ -1143,12 +1187,15 @@ window.__ModuleLoader__.load({
 
       let menu = null;
       if (submenu) {
-        const choice = choices.find((c) => c.provider === submenu.provider && c.model === submenu.model);
+        const choice = choices.find((c) => choiceKey(c) === submenu.key);
         if (choice) {
-          const efforts = effortsOf(choice);
+          const routes = choice.routes || [];
+          const routeIndex = Math.min(Math.max(submenu.routeIndex || 0, 0), Math.max(routes.length - 1, 0));
+          const route = routes[routeIndex] || choice;
+          const efforts = effortsOf({ reasoning: route.reasoning });
           const rect = submenu.rect;
           const mw = 272;
-          const mh = 96 + efforts.length * 44;
+          const mh = 96 + efforts.length * 44 + (routes.length > 1 ? 44 : 0);
           const toRight = rect.left + rect.width / 2 < window.innerWidth / 2;
           let left = toRight ? rect.right + 16 : rect.left - mw - 16;
           left = Math.max(12, Math.min(left, window.innerWidth - mw - 12));
@@ -1186,23 +1233,50 @@ window.__ModuleLoader__.load({
                 "div",
                 { style: { minWidth: 0 } },
                 h("div", { className: "nm" }, choice.name),
-                h("div", { className: "ds" }, `${choice.vendor.label} · 思考深度`),
+                h(
+                  "div",
+                  { className: "ds" },
+                  [choice.vendor.label, route.channel, route.rate, "思考深度"].filter(Boolean).join(" · "),
+                ),
               ),
             ),
+            // One model, several channels: let the user pick which route to use.
+            routes.length > 1
+              ? h(
+                  "div",
+                  { className: "pcm-routes" },
+                  routes.map((item, index) =>
+                    h(
+                      "button",
+                      {
+                        key: `${item.provider}/${item.model}`,
+                        type: "button",
+                        className: `pcm-route${index === routeIndex ? " on" : ""}`,
+                        title: `${item.providerName} · ${item.model}`,
+                        onClick: () => {
+                          setSubCursor(0);
+                          setSubmenu((prev) => (prev ? { ...prev, routeIndex: index } : prev));
+                        },
+                      },
+                      item.channel || "直连",
+                    ),
+                  ),
+                )
+              : null,
             efforts.map((tier) => {
               const on =
-                currentChoice &&
-                currentChoice.provider === choice.provider &&
-                currentChoice.model === choice.model &&
-                (current?.reasoningEffort === tier.id ||
-                  (tier.id === undefined && current?.reasoningEffort === undefined));
+                Boolean(current) &&
+                current.provider === route.provider &&
+                current.model === route.model &&
+                (current.reasoningEffort === tier.id ||
+                  (tier.id === undefined && current.reasoningEffort === undefined));
               return h(
                 "button",
                 {
                   key: String(tier.id) + tier.label,
                   type: "button",
                   className: `pcm-opt${on ? " on" : ""}`,
-                  onClick: () => accept(choice, tier.id),
+                  onClick: () => accept(route, tier.id),
                 },
                 h("span", { className: "lab" }, h("b", null, tier.label), h("span", null, tier.sub)),
                 h(Bars, { bars: tier.bars }),

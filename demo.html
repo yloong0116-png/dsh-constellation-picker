@@ -44,7 +44,7 @@
   let snapshot = {
     status: "ready",
     groups: catalog.groups || [],
-    failures: [],
+    failures: catalog.failures || [],
     current: catalog.current || null,
   };
 
@@ -75,7 +75,7 @@
 
   await new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "./lib/client.js";
+    script.src = `./lib/client.js?t=${Date.now()}`;
     script.onload = resolve;
     script.onerror = reject;
     document.body.appendChild(script);
