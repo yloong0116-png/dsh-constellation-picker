@@ -26,7 +26,7 @@
 │  · badgesOf(model) → 1M / 推理 / 多模态 / 代码                  │
 │  · effortsOf(choice) → [{ id, label, sub, bars }]              │
 └───────────────┬──────────────────────────────────────────────┘
-                │  choices[] → providers[]（列） → 每列 × 三档（格）
+                │  choices[] → providers[]（列） → 每列 连续排卡片
 ┌───────────────▼──────────────────────────────────────────────┐
 │ UI  面板：预览大卡 / 快捷胶囊 / 矩阵 / 图例 / 档位气泡           │
 │  · 纯展示 + 回调（onHover / onClick），不直接碰 DSH             │
@@ -43,11 +43,12 @@
 ## 数据流
 
 1. `useSyncExternalStore(directory.subscribe, directory.getSnapshot)` 拿到 `{ groups, current, status }`。
-2. `choices` = 扁平化所有 provider 下的模型，每个补上 `vendor / tier / badges`（Domain 纯函数）。
+2. `choices` = 扁平化所有 provider 下的模型，每个补上 `vendor` / `channel` / `rate` / `tier` / `badges`（Domain 纯函数）。`vendor` 先看模型名里的家族（网关下一个 provider 会给出多家模型），再看路由标签，最后才看 provider；`channel` 是 id 的 `/` 前缀，`rate` 是网关拼在名字末尾的计费倍率（永远不会当厂商）。
+3. `mergeRoutes` 把「同一厂商 + 同一归一化名字」的条目并成一张卡片，`routes` 按渠道优先级排序，`routes[0]` 决定卡片的 provider / model / reasoning。
 3. `visibleChoices` = 按搜索词过滤后的 `choices`。
-4. `providers` = 按 provider 聚合的列；未接入的厂商用 `EXPECTED` 补暗态列。
-5. 渲染：列头（厂商）→ 三档 × 每档的模型卡。
-6. 点击卡片 → 有 `reasoning.efforts` 就开档位气泡，否则直接 `select({ provider, model })`。
+4. `providers` = 按厂商聚合的列；未接入的厂商用 `EXPECTED` 补暗态列。
+5. 渲染：列头（厂商）→ 卡片按三档顺序从列头开始连续排列，空档不占位。
+6. 点击卡片 → 有 `reasoning.efforts` 就开档位气泡，否则直接 `select({ provider, model })`。气泡顶部可切换线路，档位列表属于选中的那条线路。
 7. `select` 成功后目录 store 变化 → 组件重渲染 → 胶囊文案自动更新。
 
 ## 关键契约（改代码前必读）

@@ -1,6 +1,6 @@
 # dsh-constellation-picker
 
-一个为 **DeepSeek Harness (DSH)** 打造的实验性模型选择器，把单调的模型下拉框换成「多厂商 × 能力梯度」的矩阵面板：厂商成列、能力分三层（旗舰推理 / 全能主力 / 轻量极速），推理深度用 Low / Medium / High / Extra 的气泡完成。
+一个为 **DeepSeek Harness (DSH)** 打造的实验性模型选择器，把单调的模型下拉框换成「多厂商 × 能力梯度」的矩阵面板：厂商成列、能力分三层（旗舰推理 / 全能主力 / 轻量极速），推理深度用 Low / Medium / High / Extra 的气泡完成。接入 OpenAI 兼容网关（如 Magpie）时，同一个模型会跨多条渠道出现，面板把它们合并成一张卡片，渠道与计费倍率放在卡片和气泡里。
 
 <p align="center">
   <img src="./assets/demo.gif" alt="Model Constellation Matrix — 交互演示" width="820" />
@@ -56,8 +56,10 @@ interface PickerProps {
 
 ## ✨ 现有特性
 
-* **多厂商能力矩阵**：按厂商分列，按能力梯度分层，未接入厂商暗态占位；悬停任意卡片实时刷新顶部预览。
-* **推理深度气泡**：`Low` / `Medium` / `High` / `Extra` 四档（带 1~4 格信号柱），边缘自动避让；不区分深度的模型点击即选中。
+* **多厂商能力矩阵**：按厂商分列，按能力梯度分层，未接入厂商暗态占位；悬停任意卡片实时刷新顶部预览。列表从列头开始连续排列，某档为空不会留出空洞。
+* **同名模型合并**：网关把同一个模型挂在多条渠道上时只显示一张卡片，副标题标出线路数，气泡顶部切换具体渠道；卡片高亮跟着当前选择走，不认渠道。
+* **网关元数据**：模型名末尾的计费倍率（如 `x4.00`）识别为倍率徽标，不会变成分类；渠道加载失败时面板顶部给出提示，不再显示成「该厂商未接入」。
+* **推理深度气泡**：`Low` / `Medium` / `High` / `Extra` 四档（带 1~4 格信号柱），网关提供的 `Off` / `Xhigh` / `Max` 也会如实显示；边缘自动避让；不区分深度的模型点击即选中。
 * **同频展开动效**：新对话居中态触发「欢迎语淡出 + 输入框下移 + 面板自胶囊锚点放大」。
 * **键盘与搜索**：实时过滤，`↑` `↓` 移动、`Enter` 确认、`Esc` 逐层退出。
 * **崩溃隔离**：整棵子树包在 ErrorBoundary 内，异常时还原原生按钮，不拖垮输入框。
@@ -123,6 +125,16 @@ npx serve .            # 或 python -m http.server 3000
 
 内置 mock 数据覆盖 DeepSeek / OpenAI / Gemini / Kimi 四列，可以直接试展开动画、悬停预览、Low/Medium/High/Extra 档位气泡、搜索与 `↑``↓``Enter` 键盘导航。
 
+想看接入网关后的样子，用 `demo/mock-gateway-catalog.json`（真实网关目录的 id / 名称快照，不含密钥）：
+
+```
+http://localhost:3000/demo.html?catalog=./demo/mock-gateway-catalog.json
+```
+
+`demo/mock-gateway-failure.json` 在同一份目录上多了一个加载失败的渠道，用来看面板顶部的黄色提示。
+
+`demo/mock-rate-catalog.json` 用的是网关的「模型 · 渠道 · 倍率」三段命名，用来看倍率徽标与合并效果。
+
 ### ⚠️ 更新、重装或移除之后：必须完整重启
 
 插件被移除、重新安装或更新后，请**完全退出 DeepSeek Harness 再启动**（`F5` 不够）。
@@ -152,7 +164,7 @@ npx serve .            # 或 python -m http.server 3000
 截图里 `@deepseek-ai/dsh-client-ui-settings-agent-loop`、`dsh-client-ui-directory-picker-native` 也出现 404，但这两个插件当时处于**未激活/禁用**状态，本就不应有 bundle，不能据此推断宿主路由故障。反证：api-gateway 带正确 rev 返回 200。
 
 
-4551### 卸载与恢复原版
+### 卸载与恢复原版
 
 任选其一：
 
@@ -165,7 +177,7 @@ npx serve .            # 或 python -m http.server 3000
 
 ## 🧭 Known Issues & Roadmap
 
-15 条技术债，按「会坏的 → 用起来硌手的 → 工程债」排序，欢迎认领任意一条。
+16 条技术债，按「会坏的 → 用起来硌手的 → 工程债」排序，欢迎认领任意一条。
 
 ### A. 结构性脆弱点
 
@@ -177,19 +189,20 @@ npx serve .            # 或 python -m http.server 3000
 ### B. 体验缺口
 
 5. ~~**没有键盘导航与搜索**~~ → 已加搜索框 + `↑`/`↓`/`Enter`，但尚未支持 Tab 焦点环与屏幕阅读器播报。
-6. **三档归类靠模型名正则**（`reason|pro|flash|mini`）：厂商命名一变就归错档，应改为读取目录元数据或配置覆盖。（档位气泡已不再假设数组下标 = Low/Extra）
+6. **三档归类靠模型名正则**（`reason|pro|flash|mini`）：厂商命名一变就归错档，应改为读取目录元数据或配置覆盖。已知漏网：网关的 `Cantus`、`Hy4` 这类厂商别名会退回「渠道名当厂商」的兜底。（档位气泡已不再假设数组下标 = Low/Extra；渠道前缀不再参与分类）
 7. **配置未真正解耦**（部分完成）：已从 UI 中剥离到 `src/core/vendor.js` / `classifier.js` 纯函数模块，但仍是 JS 常量，没有独立 JSON 与 host 端配置路由。
-8. **面板固定白卡**：暗色主题下胶囊已适配，面板仍是白色，视觉割裂。
+8. ~~**面板固定白卡**~~ → 面板与气泡已改为 `light` / `dark` 两套 token，跟随宿主主题，右上角可手动切换（跟随主题 / 跟随时间 / 白昼 / 黑夜）。
 9. **收起动画与展开不同频**：展开 320ms 弹性曲线，收起仍是 175ms 后卸载（定时器已可取消）；两端曲线尚未统一。
 10. **没有“最近使用 / 收藏”**：跨厂商切换每次都要重新找位置。
+11. **线路没有记忆**：同一模型的多条渠道固定按「原生厂商 > WorkBuddy > Qoder」排序，用户在气泡里切过的渠道不会被记住，下次仍默认第一条。
 
 ### C. 工程与发布
 
-11. ~~**单文件、无类型、无测试**~~ → 已拆为 `src/core`（纯函数）、`src/adapter`（框架无关 controller）、`src/index.js`（UI + 注册）；`build.mjs` 零依赖拼成 `lib/client.js`；补了 `types/index.d.ts` 与 10 条单测。UI 组件仍未按组件粒度拆分。
-12. **缺视觉证明**：没有 GIF / 截图（欢迎贡献录制）。
-13. **`demo.html` 依赖 esm.sh CDN**（部分完成）：已支持 `?catalog=<url>` 加载任意模拟目录，`demo/mock-catalog.json` 是默认数据；离线仍打不开，需要 vendored React。
-14. **无 lint / format / CI**（部分完成）：已有 `npm run build` / `test` / `check` 与 CHANGELOG；CI 与格式化尚未接入。
-15. **硬编码中文**：未接 DSH 的 locale 服务。
+12. ~~**单文件、无类型、无测试**~~ → 已拆为 `src/core`（纯函数）、`src/adapter`（框架无关 controller）、`src/index.js`（UI + 注册）；`build.mjs` 零依赖拼成 `lib/client.js`；补了 `types/index.d.ts` 与 72 条单测。UI 组件仍未按组件粒度拆分。
+13. ~~**缺视觉证明**~~ → `assets/demo.gif` 与 `assets/demo.mp4` 已入库。
+14. **`demo.html` 依赖 esm.sh CDN**（部分完成）：已支持 `?catalog=<url>` 加载任意模拟目录，仓库自带三份 mock 数据；离线仍打不开，需要 vendored React。
+15. **无 lint / format / CI**（部分完成）：已有 `npm run build` / `test` / `check`（含产物断言与包体检）与 CHANGELOG；CI 与格式化尚未接入。
+16. **硬编码中文**：未接 DSH 的 locale 服务。
 
 ## 🙌 贡献者
 

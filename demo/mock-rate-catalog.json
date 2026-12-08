@@ -1,0 +1,20 @@
+{
+  "current": { "provider": "magpie", "model": "workbuddy/hy4std", "reasoningEffort": "high" },
+  "groups": [
+    {
+      "id": "magpie",
+      "name": "Magpie",
+      "models": [
+        { "id": "group/smart-split", "name": "难题给强模型，简单的给便宜模型 · routing group" },
+        { "id": "workbuddy/hy4std", "name": "Hy4 · WorkBuddy · x4.00", "reasoning": { "efforts": [{ "id": "high", "name": "High" }], "defaultEffort": "high" } },
+        { "id": "workbuddy-ai/hy4std", "name": "Hy4 · WorkBuddy AI · x4.00", "reasoning": { "efforts": [{ "id": "high", "name": "High" }], "defaultEffort": "high" } },
+        { "id": "workbuddy/hy4flash-free", "name": "Hy4 flash (FREE) · WorkBuddy · x0.00", "reasoning": { "efforts": [{ "id": "high", "name": "High" }], "defaultEffort": "high" } },
+        { "id": "workbuddy/hy3", "name": "Hy3 · WorkBuddy · x0.29", "reasoning": { "efforts": [{ "id": "low", "name": "Low" }, { "id": "high", "name": "High" }], "defaultEffort": "high" } },
+        { "id": "qoder/cmodel", "name": "Cantus · Qoder · x8.00", "reasoning": { "efforts": [{ "id": "low", "name": "Low" }, { "id": "high", "name": "High" }], "defaultEffort": "high" } },
+        { "id": "qoder/qmodel_latest", "name": "Qwen4-Max · Qoder · x4.00", "reasoning": { "efforts": [{ "id": "low", "name": "Low" }, { "id": "high", "name": "High" }], "defaultEffort": "high" } },
+        { "id": "moonshot/kimi-k3.1-pro", "name": "Kimi K3.1 Pro · Kimi" },
+        { "id": "zhipu/glm-5.4", "name": "GLM-5.4 · Zhipu GLM" }
+      ]
+    }
+  ]
+}

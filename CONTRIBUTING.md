@@ -35,7 +35,7 @@ npx serve .        # 或 python -m http.server
 ### 1.5 跑测试与自检
 
 ```bash
-npm test           # core 纯函数单测（10 条，不需要 DSH）
+npm test           # core 纯函数单测（72 条，不需要 DSH）
 npm run check      # 打包 + 语法检查 + 单测
 ```
 
