@@ -1,5 +1,7 @@
 # dsh-constellation-picker
 
+**DSH 模型选择器 · model picker / model selector for DeepSeek Harness** —— 多厂商能力矩阵，一个模型一张卡；推理深度、网关渠道与计费倍率都在气泡里切换。
+
 一个为 **DeepSeek Harness (DSH)** 打造的实验性模型选择器，把单调的模型下拉框换成「多厂商 × 能力梯度」的矩阵面板：厂商成列、能力分三层（旗舰推理 / 全能主力 / 轻量极速），推理深度用 Low / Medium / High / Extra 的气泡完成。接入 OpenAI 兼容网关（如 Magpie）时，同一个模型会跨多条渠道出现，面板把它们合并成一张卡片，渠道与计费倍率放在卡片和气泡里。
 
 <p align="center">

@@ -1,12 +1,20 @@
 {
   "name": "dsh-constellation-picker",
   "version": "0.5.8",
-  "description": "An experimental multi-provider model selector plugin for DeepSeek Harness featuring a constellation capability matrix and synchronized morphing animations.",
+  "description": "A model picker for DeepSeek Harness (DSH) 模型选择器: a multi-vendor capability matrix that keeps one card per model when a gateway serves it over several channels, with reasoning depth and channel switching in a bubble.",
   "keywords": [
     "dsh",
     "dsh-plugin",
+    "deepseek",
     "deepseek-harness",
     "model-picker",
+    "model-selector",
+    "model-switcher",
+    "模型选择器",
+    "llm-gateway",
+    "reasoning-effort",
+    "magpie",
+    "plugin",
     "ui"
   ],
   "author": "YG",
@@ -51,6 +59,10 @@
   "homepage": "https://github.com/yloong0116-png/dsh-constellation-picker#readme",
   "bugs": {
     "url": "https://github.com/yloong0116-png/dsh-constellation-picker/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
   },
   "dsh": {
     "bundle": {
