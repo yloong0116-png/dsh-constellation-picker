@@ -8,46 +8,46 @@ export interface ReasoningEffort {
   name: string;
 }
 
-/** One selectable route to a model: a provider plus the channel it goes through. */
+/**
+ * One directory entry, exactly as the host listed it. A route is never merged
+ * away and never dropped: every route is a value the host accepts.
+ */
 export interface ModelRoute {
   provider: string;
+  /** Display name the host gave this provider. */
   providerName: string;
+  /** The model id to send to the host, including any gateway channel prefix. */
   model: string;
-  /** Gateway channel (`workbuddy`, `qoder-cn`, …); empty for a direct provider. */
+  /** Display name with the gateway's `· <route label>` and `· x4.00` removed. */
+  name: string;
+  /** Gateway channel the id routes through; empty when the id has no prefix. */
   channel: string;
+  /** Billing multiplier a gateway appended to the name; empty when none. */
+  rate: string;
   reasoning?: {
     efforts?: ReasoningEffort[];
     defaultEffort?: string;
   };
+  /** Branding of the provider; presentation only. */
+  vendor: Vendor;
 }
 
-/** One selectable model, already joined with its vendor branding. */
-export interface ModelChoice {
-  provider: string;
-  providerName: string;
-  vendor: Vendor;
-  model: string;
-  /** Display name with the gateway's trailing `· <route label>` removed. */
+/** One model, however many services offer it. */
+export interface ModelCard {
+  /** Stable identity: the normalised model name. */
+  key: string;
   name: string;
-  /** Channel of the primary route. */
-  channel: string;
-  /** True for a gateway routing group (`group/…`) that resolves to other models. */
-  routeGroup: boolean;
-  /** Billing multiplier Magpie appends to some names (`x4.00`), empty when none. */
-  rate: string;
-  /**
-   * Every channel that serves this model, best first. A single model reachable
-   * through several channels is one choice, not one per channel; `provider`,
-   * `model`, `channel` and `reasoning` describe `routes[0]`.
-   */
+  vendor: Vendor;
+  /** Every route to this model, in catalog order. */
   routes: ModelRoute[];
-  reasoning?: {
-    efforts?: ReasoningEffort[];
-    defaultEffort?: string;
-  };
-  /** `reasoning` | `flagship` | `lite` */
-  tier: string;
-  badges: string[];
+}
+
+/** Cards grouped by the provider that owns their first route. */
+export interface ProviderGroup {
+  id: string;
+  name: string;
+  vendor: Vendor;
+  cards: ModelCard[];
 }
 
 export interface Vendor {
@@ -56,14 +56,6 @@ export interface Vendor {
   color: string;
   soft: string;
   ink: string;
-}
-
-/** One vendor column: only vendors that actually have a model get one. */
-export interface ProviderColumn {
-  /** The vendor label; models of one vendor share a column across providers. */
-  id: string;
-  vendor: Vendor;
-  models: ModelChoice[];
 }
 
 /** Raw directory state as published by DSH. */
@@ -78,8 +70,9 @@ export interface CatalogState {
 
 /** What the controller hands to any UI. */
 export interface PickerState extends CatalogState {
-  choices: ModelChoice[];
-  providers: ProviderColumn[];
+  routes: ModelRoute[];
+  cards: ModelCard[];
+  providers: ProviderGroup[];
 }
 
 /** Framework-agnostic controller: implement a UI against this. */
@@ -87,8 +80,8 @@ export interface PickerController {
   getSnapshot(): PickerState;
   subscribe(listener: () => void): () => void;
   load(): void;
-  filter(query: string): ModelChoice[];
-  select(choice: ModelChoice, effortId?: string): Promise<{ ok: boolean; error?: any }>;
+  filter(query: string): ModelCard[];
+  select(route: ModelRoute, effortId?: string): Promise<{ ok: boolean; error?: any }>;
 }
 
 /** Props the DSH slot injects into the React UI. */

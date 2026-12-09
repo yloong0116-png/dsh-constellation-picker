@@ -13,7 +13,6 @@ import { dirname } from "node:path";
 
 const MODULES = [
   "src/core/vendor.js",
-  "src/core/classifier.js",
   "src/core/reasoning.js",
   "src/core/catalog.js",
   "src/core/positioning.js",

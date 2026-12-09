@@ -2,21 +2,25 @@
  * Catalog derivation — turns the DSH model directory into the shapes the UI
  * renders. Pure functions: no React, no DOM, no DSH imports.
  *
- * A gateway provider (`magpie`, `magpie-responses`, …) lists many vendors'
- * models under one provider id, and names them `<model> · <route label>`.
- * Every model the host lists is selectable, so every model stays visible; the
- * column comes from the model's own family, the channel from its id prefix.
+ * Three layers, and the split is the whole design:
+ *
+ *   route   one directory entry, exactly as the host listed it. Never merged,
+ *           never dropped: every entry is a value the host accepts.
+ *   card    the same model reached several ways. Cards merge by model name;
+ *           each route keeps its own service, billing and reasoning depths.
+ *   group   cards grouped by the provider that owns their preferred route.
+ *
+ * Grouping is by provider because a provider is the one thing the host states
+ * as fact. Nothing here decides whether two services are "the same upstream" —
+ * that question has no stable answer, so it is not asked.
  */
-import { vendorOf, modelVendor } from "./vendor.js";
-import { tierOf, badgesOf } from "./classifier.js";
+import { vendorOf } from "./vendor.js";
 
-const ROUTE_GROUP_ID = /^group\//i;
-const ROUTE_GROUP_LABEL = /^routing\s*group$/i;
 const SEPARATOR = "·";
 
 /**
- * A billing multiplier Magpie appends to some model names: `x8.00`, `×4`,
- * `0.29x`. It is a price tier, never a vendor.
+ * A billing multiplier a gateway appends to some model names: `x8.00`, `×4`,
+ * `0.29x`. It is a price hint, never an identity and never a group.
  */
 const RATE = /^(?:[×x]\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[×x])$/i;
 
@@ -37,12 +41,8 @@ export function splitName(raw) {
     .filter(Boolean);
   let rate = "";
   if (parts.length > 1 && isRateLabel(parts[parts.length - 1])) rate = parts.pop();
-  if (!parts.length) return { name: "", label: "", rate };
-  return {
-    name: parts[0],
-    label: parts.length > 1 ? parts[parts.length - 1] : "",
-    rate,
-  };
+  if (!parts.length) return { name: "", label: "", rate: "" };
+  return { name: parts[0], label: parts.length > 1 ? parts[parts.length - 1] : "", rate };
 }
 
 /** `workbuddy/glm-5.4` → `workbuddy`; ids without a slash have no channel. */
@@ -51,39 +51,14 @@ const channelOf = (id) => {
   return cut > 0 ? id.slice(0, cut) : "";
 };
 
-/** The model part of an id: the channel prefix says nothing about the model. */
-const slugOf = (id) => {
-  const cut = id.indexOf("/");
-  return cut >= 0 ? id.slice(cut + 1) : id;
-};
-
-/** A routing group resolves to other models; it is not a model itself. */
-const isRouteGroup = (id, label) => ROUTE_GROUP_ID.test(id) || ROUTE_GROUP_LABEL.test(label);
-
-/**
- * Which channel to prefer when the same model is served by several of them.
- * Model-native providers come first (canonical naming, direct upstream), then
- * the resellers. Anything unknown sorts last.
- */
-const CHANNEL_PRIORITY = {
-  deepseek: 0,
-  moonshot: 1,
-  zhipu: 2,
-  "minimax-cn": 3,
-  google: 4,
-  codex: 5,
-  openai: 6,
-  anthropic: 7,
-  workbuddy: 20,
-  "workbuddy-ai": 21,
-  qoder: 30,
-  "qoder-cn": 31,
-};
-
 /**
  * Identity of a model, ignoring punctuation and case: `DeepSeek V4 Pro`,
- * `DeepSeek-V4-Pro` and `deepseek v4 pro` are one model reached over three
- * channels. Used to stop the same model showing up once per channel.
+ * `DeepSeek-V4-Pro` and `deepseek v4 pro` are one model.
+ *
+ * The host controls display names, so two entries that are the same model can
+ * carry different names. This normalisation is the only matching done, and it
+ * is deliberately not a similarity score: `DeepSeek V4 Pro` and
+ * `DeepSeek V4.1 Pro` must stay apart.
  */
 export function modelKey(name) {
   return String(name || "")
@@ -91,156 +66,120 @@ export function modelKey(name) {
     .replace(/[^0-9a-z\u4e00-\u9fff]+/g, "");
 }
 
-const channelRank = (channel) => (channel in CHANNEL_PRIORITY ? CHANNEL_PRIORITY[channel] : 50);
-
 /**
- * Flatten `{ groups: [{ id, name, models }] }` into UI-ready choices.
+ * Flatten `{ groups: [{ id, name, models }] }` into routes. One directory
+ * entry in, one route out — nothing is merged or filtered here.
  * @param {{ id: string, name?: string, models?: any[] }[]} groups
- * @returns {Array<{ provider: string, providerName: string, vendor: object, model: string, name: string, channel: string, reasoning?: object, tier: string, badges: string[], routeGroup: boolean }>}
  */
-export function toChoices(groups) {
+export function toRoutes(groups) {
   const out = [];
   for (const group of groups || []) {
     const providerName = group.id === "deepseek-account" ? "DeepSeek 账号" : group.name || group.id;
-    const providerVendor = vendorOf(group.id, group.name);
     for (const model of group.models || []) {
       const id = String(model?.id || "");
-      const { name, label, rate } = splitName(model?.name || id);
-      const routeGroup = isRouteGroup(id, label);
-      // Classify on the model itself: a channel prefix such as `codex/` would
-      // otherwise leak into the tier and badge keywords.
-      const subject = { name, id: slugOf(id) };
-      // A price tier (`x8.00`) is a label Magpie appends, not a vendor: never let
-      // it become a column header.
-      const vendor = routeGroup
-        ? { ...providerVendor, label: `${providerVendor.label} 路由组` }
-        : modelVendor(name) || (label && !isRateLabel(label) ? vendorOf(label) : null) || providerVendor;
-      const channel = routeGroup ? "" : channelOf(id);
+      const { name, rate } = splitName(model?.name || id);
       out.push({
         provider: group.id,
         providerName,
-        vendor,
         model: id,
         name: name || id,
-        channel,
+        channel: channelOf(id),
         rate,
         reasoning: model?.reasoning,
-        tier: tierOf(subject),
-        badges: badgesOf(subject),
-        routeGroup,
-        routes: [
-          { provider: group.id, providerName, model: id, channel, rate, reasoning: model?.reasoning },
-        ],
+        vendor: vendorOf(group.id, group.name),
       });
     }
   }
-  return mergeRoutes(out);
+  return out;
 }
 
 /**
- * Collapse one model reached over several channels into a single choice.
- * The first route (highest channel priority) becomes the card's identity, and
- * every route stays selectable through `choice.routes`.
- * @param {ReturnType<typeof toChoices>} choices
+ * Merge routes that are the same model into one card.
+ *
+ * The card's identity is its name; every route keeps its own provider, model
+ * id, channel, rate and reasoning depths, so nothing is lost by merging and
+ * nothing is guessed to make it happen.
+ * @param {ReturnType<typeof toRoutes>} routes
  */
-export function mergeRoutes(choices) {
+export function toCards(routes) {
   const order = [];
   const map = new Map();
-  for (const choice of choices) {
-    // Routing groups are per-provider; never merge two of them together.
-    const key = choice.routeGroup
-      ? `group:${choice.provider}|${choice.model}`
-      : `${choice.vendor.label}|${modelKey(choice.name)}`;
+  for (const route of routes) {
+    const key = modelKey(route.name);
     if (!map.has(key)) {
-      map.set(key, { ...choice, routes: [] });
+      map.set(key, { key, name: route.name, vendor: route.vendor, routes: [] });
       order.push(key);
     }
-    map.get(key).routes.push(
-      ...(choice.routes && choice.routes.length
-        ? choice.routes
-        : [{ provider: choice.provider, providerName: choice.providerName, model: choice.model, channel: choice.channel, rate: choice.rate, reasoning: choice.reasoning }]),
-    );
+    map.get(key).routes.push(route);
   }
   return order.map((key) => {
-    const merged = map.get(key);
-    // One entry per real route: the same provider/model twice is the same route,
-    // and a duplicated entry would otherwise render as a second identical chip.
+    const card = map.get(key);
+    // The same provider/model listed twice is one route, not two chips.
     const seen = new Set();
-    merged.routes = merged.routes.filter((route) => {
+    card.routes = card.routes.filter((route) => {
       const id = `${route.provider}/${route.model}`;
       if (seen.has(id)) return false;
       seen.add(id);
       return true;
     });
-    merged.routes.sort((left, right) => channelRank(left.channel) - channelRank(right.channel));
-    const primary = merged.routes[0];
-    return {
-      ...merged,
-      provider: primary.provider,
-      providerName: primary.providerName,
-      model: primary.model,
-      channel: primary.channel,
-      rate: primary.rate || merged.rate || "",
-      reasoning: primary.reasoning,
-    };
+    return card;
   });
 }
 
-/** Identity of a choice, stable across re-derivations. */
-export const choiceKey = (choice) => `${choice.provider}/${choice.model}`;
-
-/** The choice that owns `current`, whichever channel it was selected on. */
-export function choiceOf(choices, current) {
-  if (!current) return null;
-  return (
-    (choices || []).find((choice) =>
-      (choice.routes || []).some((route) => route.provider === current.provider && route.model === current.model),
-    ) || null
-  );
-}
-
 /**
- * Group choices into vendor columns. Columns follow the model family, so a
- * gateway's routes join the vendor they belong to instead of piling up under
- * the gateway's own name.
+ * Group cards by the provider that owns their first route.
  *
- * Only vendors that actually have a model get a column: a disconnected vendor
- * is absent from the directory, so it is absent from the panel too.
- * @param {ReturnType<typeof toChoices>} choices
+ * A card merged across providers lives in the group of the route the host
+ * listed first; its other routes stay visible on the card.
+ * @param {ReturnType<typeof toCards>} cards
  */
-export function toProviders(choices) {
+export function toProviders(cards) {
   const order = [];
   const map = new Map();
-  for (const choice of choices) {
-    const key = choice.vendor.label;
-    if (!map.has(key)) {
-      map.set(key, { id: key, vendor: choice.vendor, models: [] });
-      order.push(key);
+  for (const card of cards) {
+    const first = card.routes[0];
+    if (!first) continue;
+    if (!map.has(first.provider)) {
+      map.set(first.provider, { id: first.provider, name: first.providerName, vendor: first.vendor, cards: [] });
+      order.push(first.provider);
     }
-    map.get(key).models.push(choice);
+    map.get(first.provider).cards.push(card);
   }
-  return order.map((key) => map.get(key));
+  return order.map((id) => {
+    const group = map.get(id);
+    group.cards.sort((a, b) => a.name.localeCompare(b.name));
+    return group;
+  });
 }
 
 /**
- * Case-insensitive filter over model name / vendor / provider / channel / id.
- * @param {ReturnType<typeof toChoices>} choices
+ * Filter cards. Space-separated terms, every term must match somewhere in the
+ * model's name, its services or its ids — `deepseek pro` matches
+ * `DeepSeek V4 Pro` on any channel.
+ * @param {ReturnType<typeof toCards>} cards
  * @param {string} query
  */
-export function filterChoices(choices, query) {
-  const needle = String(query || "").trim().toLowerCase();
-  if (!needle) return choices;
-  return choices.filter((choice) =>
-    `${choice.name} ${choice.vendor.label} ${choice.providerName} ${choice.channel || ""} ${choice.model}`
-      .toLowerCase()
-      .includes(needle),
-  );
+export function filterChoices(cards, query) {
+  const terms = String(query || "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!terms.length) return cards;
+  return cards.filter((card) => {
+    const haystack = [
+      card.name,
+      card.vendor.label,
+      ...card.routes.flatMap((route) => [route.providerName, route.channel, route.model]),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
 }
 
 /**
- * Providers the host could not list. A gateway channel that fails to load
- * simply has no models, so without this the panel would look like the vendor
- * is not connected at all.
+ * Providers the host could not list. A channel that fails to load simply has
+ * no models, so without this the panel would look like nothing is connected.
  * @param {{ id?: string, name?: string, message?: string }[]} failures
  * @returns {{ id: string, text: string }[]}
  */

@@ -4,7 +4,7 @@
  * Anything that can render a list can drive this: React, Vue, Svelte, plain DOM.
  * It owns catalog derivation and selection; it knows nothing about styling.
  */
-import { toChoices, toProviders, filterChoices } from "../core/catalog.js";
+import { toRoutes, toCards, toProviders, filterChoices } from "../core/catalog.js";
 
 /**
  * @param {object} options
@@ -19,12 +19,14 @@ export function createPickerController({ directory, select, load }) {
 
   /**
    * Stable snapshot: the same directory state always returns the same object,
-   * which is what `useSyncExternalStore` requires.
+   * which is what `useSyncExternalStore` requires. React calls this several
+   * times per render pass, so the identity check is the only recompute gate.
    */
   function getSnapshot() {
     const state = directory.getSnapshot();
     if (state === lastState && lastSnapshot) return lastSnapshot;
-    const choices = toChoices(state?.groups || []);
+    const routes = toRoutes(state?.groups || []);
+    const cards = toCards(routes);
     lastState = state;
     lastSnapshot = {
       status: state?.status ?? "ready",
@@ -32,27 +34,29 @@ export function createPickerController({ directory, select, load }) {
       groups: state?.groups || [],
       failures: state?.failures || [],
       current: state?.current ?? null,
-      choices,
-      providers: toProviders(choices),
+      routes,
+      cards,
+      providers: toProviders(cards),
     };
     return lastSnapshot;
   }
 
   return {
     getSnapshot,
-    subscribe: (listener) => directory.subscribe(listener),
+    // Bound once: React re-subscribes whenever the function identity changes.
+    subscribe: directory.subscribe.bind(directory),
     load: () => {
       if (typeof load === "function") load();
     },
-    filter: (query) => filterChoices(getSnapshot().choices, query),
+    filter: (query) => filterChoices(getSnapshot().cards, query),
     /**
      * Switch model. Pass `effortId` only when the caller picked a depth; models
      * without advertised efforts are switched with their default.
      */
-    select: (choice, effortId) =>
+    select: (route, effortId) =>
       select({
-        provider: choice.provider,
-        model: choice.model,
+        provider: route.provider,
+        model: route.model,
         ...(effortId !== undefined ? { reasoningEffort: effortId } : {}),
       }),
   };

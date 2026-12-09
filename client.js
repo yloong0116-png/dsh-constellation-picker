@@ -22,7 +22,6 @@
 
 
 
-
 window.__ModuleLoader__.load({
   id: "dsh-constellation-picker",
   factory: (require) => {
@@ -30,7 +29,11 @@ window.__ModuleLoader__.load({
 
         // ── src/core/vendor.js
     /**
-     * Vendor branding and lookup — pure data + pure functions, no DOM, no React.
+     * Vendor branding — pure data + pure functions, no DOM, no React.
+     *
+     * Branding is presentation only. It colours a card and labels a group; it never
+     * decides which card a model belongs to, so a new vendor needs no entry here to
+     * show up correctly.
      */
 
     const brand = (label, icon, color, soft, ink) => ({ label, icon, color, soft, ink });
@@ -42,151 +45,63 @@ window.__ModuleLoader__.load({
       deepseek: brand("DeepSeek", "◈", "#4d6bfe", "#eef2ff", "#2b41c4"),
       openai: brand("OpenAI", "✦", "#10a37f", "#e8faf4", "#0b7a5f"),
       gemini: brand("Gemini", "✧", "#8b5cf6", "#f2edff", "#6d3fe0"),
+      google: brand("Gemini", "✧", "#8b5cf6", "#f2edff", "#6d3fe0"),
       kimi: brand("Kimi", "◉", "#0ea5c4", "#e6fbff", "#0a7f97"),
+      moonshot: brand("Kimi", "◉", "#0ea5c4", "#e6fbff", "#0a7f97"),
+      "moonshotai-cn": brand("Kimi", "◉", "#0ea5c4", "#e6fbff", "#0a7f97"),
       anthropic: brand("Claude", "❋", "#d97757", "#fdf0e9", "#b4532f"),
       "claude-account": brand("Claude", "❋", "#d97757", "#fdf0e9", "#b4532f"),
       workbuddy: brand("WorkBuddy", "◇", "#f59e0b", "#fff7e6", "#b45309"),
+      "workbuddy-ai": brand("WorkBuddy", "◇", "#f59e0b", "#fff7e6", "#b45309"),
+      "workbuddy-global": brand("WorkBuddy Global", "◇", "#f59e0b", "#fff7e6", "#b45309"),
       magpie: brand("Magpie", "♬", "#d946ef", "#fdf4ff", "#a21caf"),
-      glm: brand("GLM", "▣", "#0d9488", "#e6fbf8", "#0f766e"),
-      minimax: brand("MiniMax", "◈", "#e11d48", "#ffeef2", "#be123c"),
-      qwen: brand("Qwen", "❖", "#4338ca", "#eef0ff", "#3730a3"),
-      step: brand("Step", "◫", "#c2410c", "#fff1e7", "#9a3412"),
-      mimo: brand("MiMo", "◐", "#65a30d", "#f4fbe6", "#4d7c0f"),
-      grok: brand("Grok", "✕", "#334155", "#eef2f6", "#1e293b"),
-      doubao: brand("Doubao", "●", "#2563eb", "#eaf2ff", "#1d4ed8"),
-      ernie: brand("Ernie", "◎", "#0891b2", "#e6f7fb", "#0e7490"),
+      "magpie-responses": brand("Magpie", "♬", "#d946ef", "#fdf4ff", "#a21caf"),
+      qoder: brand("Qoder", "◈", "#0f766e", "#e6fbf8", "#115e59"),
+      "qoder-cn": brand("Qoder", "◈", "#0f766e", "#e6fbf8", "#115e59"),
+      zhipu: brand("GLM", "▣", "#0d9488", "#e6fbf8", "#0f766e"),
+      "minimax-cn": brand("MiniMax", "◈", "#e11d48", "#ffeef2", "#be123c"),
+      codex: brand("Codex", "✦", "#10a37f", "#e8faf4", "#0b7a5f"),
+      relay: brand("Relay", "◇", "#64748b", "#f1f5f9", "#475569"),
+      xiaomi: brand("MiMo", "◐", "#65a30d", "#f4fbe6", "#4d7c0f"),
       default: brand("Provider", "◇", "#64748b", "#f1f5f9", "#475569"),
     };
 
     /**
-     * Model families, matched against a model's own name.
+     * Resolve a provider to its branding: exact id, then the provider's own name.
      *
-     * A gateway serves models from many vendors under one provider id, so the
-     * provider alone cannot say which column a model belongs to. The family is
-     * read from the model name; anything unmatched falls back to the route label
-     * and then to the provider. Order matters only for names that mention two
-     * families, so the more specific entries come first.
-     */
-    const MODEL_FAMILIES = [
-      { key: "deepseek", test: /deepseek/i },
-      { key: "kimi", test: /kimi|moonshot/i },
-      { key: "glm", test: /\bglm\b|zhipu/i },
-      { key: "minimax", test: /minimax/i },
-      { key: "qwen", test: /qwen|tongyi/i },
-      { key: "mimo", test: /mimo/i },
-      { key: "step", test: /\bstep\b/i },
-      { key: "openai", test: /\bgpt\b|chatgpt|\bcodex\b|\bo[134]\b/i },
-      { key: "anthropic", test: /claude|sonnet|opus|haiku/i },
-      { key: "gemini", test: /gemini|gemma/i },
-      { key: "grok", test: /grok/i },
-      { key: "doubao", test: /doubao/i },
-      { key: "ernie", test: /ernie/i },
-    ];
-
-    /**
-     * Resolve a provider to its branding. Exact id first, then a known vendor id
-     * contained in the provider id, then the default with the provider's own name.
+     * Deliberately no substring matching. `workbuddy-ai` and `workbuddy-global` are
+     * different services and must never borrow each other's entry by accident; an
+     * unlisted id falls through to the default carrying the host's own name.
      */
     function vendorOf(providerId, providerName) {
-      const key = String(providerId || "");
-      const exact = VENDORS[key] || VENDORS[key.toLowerCase()];
-      if (exact) return exact;
-      const lower = key.toLowerCase();
-      const loose = Object.keys(VENDORS).find((name) => name !== "default" && lower.includes(name));
-      if (loose) return VENDORS[loose];
+      const key = String(providerId || "").toLowerCase();
+      // Never match a substring: `workbuddy-global` must not resolve to WorkBuddy
+      // through an `.includes("workbuddy")` test.
+      const known = Object.hasOwn(VENDORS, key) ? VENDORS[key] : null;
+      if (known) return known;
       return { ...VENDORS.default, label: providerName || key || "Provider" };
-    }
-
-    /**
-     * Branding for a model family named in `text` (a model name, a route label…),
-     * or `null` when no known family is mentioned.
-     */
-    function modelVendor(text) {
-      const value = String(text || "");
-      if (!value) return null;
-      const hit = MODEL_FAMILIES.find((family) => family.test.test(value));
-      return hit ? VENDORS[hit.key] || null : null;
-    }
-
-    // ── src/core/classifier.js
-    /**
-     * Capability classification — model name in, tier/badges out. Pure functions.
-     */
-
-    /** Tiers top to bottom; first match wins, `flagship` is the fallback. */
-    const TIERS = [
-      {
-        key: "reasoning",
-        label: "旗舰推理",
-        hint: "深度思考 · 科研编码",
-        test: (name) => /(\breason|\bthinking\b|\bthink\b|\bpro\b|\bo[134]\b|\br1\b|\bmax\b|\bultra\b|\bopus\b)/i.test(name),
-        reject: /\b(flash|mini|lite|nano|small|turbo|fast|haiku|air)\b/i,
-      },
-      {
-        key: "lite",
-        label: "轻量极速",
-        hint: "低延迟 · 高并发",
-        test: (name) => /\b(flash|mini|lite|nano|small|turbo|fast|haiku|air|instant)\b/i.test(name),
-        reject: null,
-      },
-      { key: "flagship", label: "全能主力", hint: "日常对话 · 综合任务", test: () => true, reject: null },
-    ];
-
-    /**
-     * Classify a model into one of the three capability tiers.
-     * @param {{ name?: string, id?: string }} model
-     * @returns {"reasoning"|"flagship"|"lite"}
-     */
-    function tierOf(model) {
-      const name = `${model?.name || ""} ${model?.id || ""}`;
-      for (const tier of TIERS) {
-        if (tier.reject && tier.reject.test(name)) continue;
-        if (tier.test(name)) return tier.key;
-      }
-      return "flagship";
-    }
-
-    /**
-     * Derive short capability badges from the model name (1M / 推理 / 多模态 / 代码).
-     * @param {{ name?: string, id?: string }} model
-     * @returns {string[]}
-     */
-    function badgesOf(model) {
-      const name = `${model?.name || ""} ${model?.id || ""}`;
-      const out = [];
-      const ctx = /(1m|128k|200k|256k|1\.5m)/i.exec(name);
-      if (ctx) out.push(ctx[1].toUpperCase());
-      if (/(reason|think|r1)/i.test(name)) out.push("推理");
-      if (/(vision|vl|multimodal|4o|omni)/i.test(name)) out.push("多模态");
-      if (/(code|coder)/i.test(name)) out.push("代码");
-      return out.slice(0, 2);
     }
 
     // ── src/core/reasoning.js
     /**
-     * Reasoning-effort mapping — pure functions, no assumptions about array order.
+     * Reasoning-effort mapping — pure functions, keyed by the vendor's own name.
      */
-
-    /** Preset copy, used only when the vendor's own effort name matches. */
-    const EFFORT_TIERS = [
-      { name: "Low", sub: "极速响应" },
-      { name: "Medium", sub: "平衡速度与推理" },
-      { name: "High", sub: "深度思考" },
-      { name: "Extra", sub: "最大推理预算" },
-    ];
-
-    const STANDARD = /^(minimal|low|medium|high|extra|max)$/i;
 
     /**
-     * Copy for effort names the four presets do not cover. Gateways advertise
-     * `off` and `xhigh` next to the standard levels, and a level's meaning should
-     * not depend on where it happens to sit in the list.
+     * Copy per effort name. Looked up by name, never by position: a gateway lists
+     * `off, low, high, max`, so index 1 is Low and would otherwise borrow Medium's
+     * description.
      */
-    const EXTRA = [
-      { test: /^off$/i, sub: "关闭思考", bars: 0 },
-      { test: /^xhigh$/i, sub: "超高推理预算" },
-      { test: /^(max|extra)$/i, sub: "最大推理预算" },
-    ];
+    const COPY = new Map([
+      ["off", { sub: "关闭思考", bars: 0 }],
+      ["minimal", { sub: "极速响应", bars: 1 }],
+      ["low", { sub: "极速响应", bars: 2 }],
+      ["medium", { sub: "平衡速度与推理", bars: 3 }],
+      ["high", { sub: "深度思考", bars: 4 }],
+      ["xhigh", { sub: "超高推理预算", bars: 5 }],
+      ["max", { sub: "最大推理预算", bars: 5 }],
+      ["extra", { sub: "最大推理预算", bars: 5 }],
+    ]);
 
     /** Gateways offer up to five levels (`low…xhigh, max`); never truncate to four. */
     const MAX_ROWS = 6;
@@ -194,28 +109,23 @@ window.__ModuleLoader__.load({
     /**
      * Map a model's advertised efforts into display rows.
      *
-     * Never assume index 0 means "Low": the label is the vendor's real name, and the
-     * preset copy is applied only when that name is a standard one.
+     * The label is always the vendor's own name, and the description comes from
+     * that name — a level's meaning never depends on where it sits in the list.
      *
      * @param {{ reasoning?: { efforts?: { id: string, name: string }[] } }} choice
      * @returns {{ id?: string, label: string, sub: string, bars: number }[]}
      */
     function effortsOf(choice) {
       const efforts = (choice?.reasoning?.efforts || []).slice(0, MAX_ROWS);
-      if (!efforts.length) return [];
       return efforts.map((effort, index) => {
-        const tier = EFFORT_TIERS[index];
         const name = String(effort.name ?? "");
-        const extra = EXTRA.find((item) => item.test.test(name));
-        const same = tier && name.toLowerCase() === tier.name.toLowerCase();
+        const known = COPY.get(name.toLowerCase());
         return {
           id: effort.id,
-          label: same ? tier.name : name,
-          sub: extra ? extra.sub : tier && STANDARD.test(name) ? tier.sub : "自定义推理预算",
-          bars:
-            extra && extra.bars !== undefined
-              ? extra.bars
-              : Math.max(1, Math.round(((index + 1) / efforts.length) * 4)),
+          label: name,
+          sub: known ? known.sub : "自定义推理预算",
+          // Unknown names still need a bar count that grows with position.
+          bars: known ? Math.min(known.bars, 4) : Math.max(1, Math.round(((index + 1) / efforts.length) * 4)),
         };
       });
     }
@@ -239,21 +149,25 @@ window.__ModuleLoader__.load({
      * Catalog derivation — turns the DSH model directory into the shapes the UI
      * renders. Pure functions: no React, no DOM, no DSH imports.
      *
-     * A gateway provider (`magpie`, `magpie-responses`, …) lists many vendors'
-     * models under one provider id, and names them `<model> · <route label>`.
-     * Every model the host lists is selectable, so every model stays visible; the
-     * column comes from the model's own family, the channel from its id prefix.
+     * Three layers, and the split is the whole design:
+     *
+     *   route   one directory entry, exactly as the host listed it. Never merged,
+     *           never dropped: every entry is a value the host accepts.
+     *   card    the same model reached several ways. Cards merge by model name;
+     *           each route keeps its own service, billing and reasoning depths.
+     *   group   cards grouped by the provider that owns their preferred route.
+     *
+     * Grouping is by provider because a provider is the one thing the host states
+     * as fact. Nothing here decides whether two services are "the same upstream" —
+     * that question has no stable answer, so it is not asked.
      */
 
 
-
-    const ROUTE_GROUP_ID = /^group\//i;
-    const ROUTE_GROUP_LABEL = /^routing\s*group$/i;
     const SEPARATOR = "·";
 
     /**
-     * A billing multiplier Magpie appends to some model names: `x8.00`, `×4`,
-     * `0.29x`. It is a price tier, never a vendor.
+     * A billing multiplier a gateway appends to some model names: `x8.00`, `×4`,
+     * `0.29x`. It is a price hint, never an identity and never a group.
      */
     const RATE = /^(?:[×x]\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[×x])$/i;
 
@@ -274,12 +188,8 @@ window.__ModuleLoader__.load({
         .filter(Boolean);
       let rate = "";
       if (parts.length > 1 && isRateLabel(parts[parts.length - 1])) rate = parts.pop();
-      if (!parts.length) return { name: "", label: "", rate };
-      return {
-        name: parts[0],
-        label: parts.length > 1 ? parts[parts.length - 1] : "",
-        rate,
-      };
+      if (!parts.length) return { name: "", label: "", rate: "" };
+      return { name: parts[0], label: parts.length > 1 ? parts[parts.length - 1] : "", rate };
     }
 
     /** `workbuddy/glm-5.4` → `workbuddy`; ids without a slash have no channel. */
@@ -288,39 +198,14 @@ window.__ModuleLoader__.load({
       return cut > 0 ? id.slice(0, cut) : "";
     };
 
-    /** The model part of an id: the channel prefix says nothing about the model. */
-    const slugOf = (id) => {
-      const cut = id.indexOf("/");
-      return cut >= 0 ? id.slice(cut + 1) : id;
-    };
-
-    /** A routing group resolves to other models; it is not a model itself. */
-    const isRouteGroup = (id, label) => ROUTE_GROUP_ID.test(id) || ROUTE_GROUP_LABEL.test(label);
-
-    /**
-     * Which channel to prefer when the same model is served by several of them.
-     * Model-native providers come first (canonical naming, direct upstream), then
-     * the resellers. Anything unknown sorts last.
-     */
-    const CHANNEL_PRIORITY = {
-      deepseek: 0,
-      moonshot: 1,
-      zhipu: 2,
-      "minimax-cn": 3,
-      google: 4,
-      codex: 5,
-      openai: 6,
-      anthropic: 7,
-      workbuddy: 20,
-      "workbuddy-ai": 21,
-      qoder: 30,
-      "qoder-cn": 31,
-    };
-
     /**
      * Identity of a model, ignoring punctuation and case: `DeepSeek V4 Pro`,
-     * `DeepSeek-V4-Pro` and `deepseek v4 pro` are one model reached over three
-     * channels. Used to stop the same model showing up once per channel.
+     * `DeepSeek-V4-Pro` and `deepseek v4 pro` are one model.
+     *
+     * The host controls display names, so two entries that are the same model can
+     * carry different names. This normalisation is the only matching done, and it
+     * is deliberately not a similarity score: `DeepSeek V4 Pro` and
+     * `DeepSeek V4.1 Pro` must stay apart.
      */
     function modelKey(name) {
       return String(name || "")
@@ -328,156 +213,120 @@ window.__ModuleLoader__.load({
         .replace(/[^0-9a-z\u4e00-\u9fff]+/g, "");
     }
 
-    const channelRank = (channel) => (channel in CHANNEL_PRIORITY ? CHANNEL_PRIORITY[channel] : 50);
-
     /**
-     * Flatten `{ groups: [{ id, name, models }] }` into UI-ready choices.
+     * Flatten `{ groups: [{ id, name, models }] }` into routes. One directory
+     * entry in, one route out — nothing is merged or filtered here.
      * @param {{ id: string, name?: string, models?: any[] }[]} groups
-     * @returns {Array<{ provider: string, providerName: string, vendor: object, model: string, name: string, channel: string, reasoning?: object, tier: string, badges: string[], routeGroup: boolean }>}
      */
-    function toChoices(groups) {
+    function toRoutes(groups) {
       const out = [];
       for (const group of groups || []) {
         const providerName = group.id === "deepseek-account" ? "DeepSeek 账号" : group.name || group.id;
-        const providerVendor = vendorOf(group.id, group.name);
         for (const model of group.models || []) {
           const id = String(model?.id || "");
-          const { name, label, rate } = splitName(model?.name || id);
-          const routeGroup = isRouteGroup(id, label);
-          // Classify on the model itself: a channel prefix such as `codex/` would
-          // otherwise leak into the tier and badge keywords.
-          const subject = { name, id: slugOf(id) };
-          // A price tier (`x8.00`) is a label Magpie appends, not a vendor: never let
-          // it become a column header.
-          const vendor = routeGroup
-            ? { ...providerVendor, label: `${providerVendor.label} 路由组` }
-            : modelVendor(name) || (label && !isRateLabel(label) ? vendorOf(label) : null) || providerVendor;
-          const channel = routeGroup ? "" : channelOf(id);
+          const { name, rate } = splitName(model?.name || id);
           out.push({
             provider: group.id,
             providerName,
-            vendor,
             model: id,
             name: name || id,
-            channel,
+            channel: channelOf(id),
             rate,
             reasoning: model?.reasoning,
-            tier: tierOf(subject),
-            badges: badgesOf(subject),
-            routeGroup,
-            routes: [
-              { provider: group.id, providerName, model: id, channel, rate, reasoning: model?.reasoning },
-            ],
+            vendor: vendorOf(group.id, group.name),
           });
         }
       }
-      return mergeRoutes(out);
+      return out;
     }
 
     /**
-     * Collapse one model reached over several channels into a single choice.
-     * The first route (highest channel priority) becomes the card's identity, and
-     * every route stays selectable through `choice.routes`.
-     * @param {ReturnType<typeof toChoices>} choices
+     * Merge routes that are the same model into one card.
+     *
+     * The card's identity is its name; every route keeps its own provider, model
+     * id, channel, rate and reasoning depths, so nothing is lost by merging and
+     * nothing is guessed to make it happen.
+     * @param {ReturnType<typeof toRoutes>} routes
      */
-    function mergeRoutes(choices) {
+    function toCards(routes) {
       const order = [];
       const map = new Map();
-      for (const choice of choices) {
-        // Routing groups are per-provider; never merge two of them together.
-        const key = choice.routeGroup
-          ? `group:${choice.provider}|${choice.model}`
-          : `${choice.vendor.label}|${modelKey(choice.name)}`;
+      for (const route of routes) {
+        const key = modelKey(route.name);
         if (!map.has(key)) {
-          map.set(key, { ...choice, routes: [] });
+          map.set(key, { key, name: route.name, vendor: route.vendor, routes: [] });
           order.push(key);
         }
-        map.get(key).routes.push(
-          ...(choice.routes && choice.routes.length
-            ? choice.routes
-            : [{ provider: choice.provider, providerName: choice.providerName, model: choice.model, channel: choice.channel, rate: choice.rate, reasoning: choice.reasoning }]),
-        );
+        map.get(key).routes.push(route);
       }
       return order.map((key) => {
-        const merged = map.get(key);
-        // One entry per real route: the same provider/model twice is the same route,
-        // and a duplicated entry would otherwise render as a second identical chip.
+        const card = map.get(key);
+        // The same provider/model listed twice is one route, not two chips.
         const seen = new Set();
-        merged.routes = merged.routes.filter((route) => {
+        card.routes = card.routes.filter((route) => {
           const id = `${route.provider}/${route.model}`;
           if (seen.has(id)) return false;
           seen.add(id);
           return true;
         });
-        merged.routes.sort((left, right) => channelRank(left.channel) - channelRank(right.channel));
-        const primary = merged.routes[0];
-        return {
-          ...merged,
-          provider: primary.provider,
-          providerName: primary.providerName,
-          model: primary.model,
-          channel: primary.channel,
-          rate: primary.rate || merged.rate || "",
-          reasoning: primary.reasoning,
-        };
+        return card;
       });
     }
 
-    /** Identity of a choice, stable across re-derivations. */
-    const choiceKey = (choice) => `${choice.provider}/${choice.model}`;
-
-    /** The choice that owns `current`, whichever channel it was selected on. */
-    function choiceOf(choices, current) {
-      if (!current) return null;
-      return (
-        (choices || []).find((choice) =>
-          (choice.routes || []).some((route) => route.provider === current.provider && route.model === current.model),
-        ) || null
-      );
-    }
-
     /**
-     * Group choices into vendor columns. Columns follow the model family, so a
-     * gateway's routes join the vendor they belong to instead of piling up under
-     * the gateway's own name.
+     * Group cards by the provider that owns their first route.
      *
-     * Only vendors that actually have a model get a column: a disconnected vendor
-     * is absent from the directory, so it is absent from the panel too.
-     * @param {ReturnType<typeof toChoices>} choices
+     * A card merged across providers lives in the group of the route the host
+     * listed first; its other routes stay visible on the card.
+     * @param {ReturnType<typeof toCards>} cards
      */
-    function toProviders(choices) {
+    function toProviders(cards) {
       const order = [];
       const map = new Map();
-      for (const choice of choices) {
-        const key = choice.vendor.label;
-        if (!map.has(key)) {
-          map.set(key, { id: key, vendor: choice.vendor, models: [] });
-          order.push(key);
+      for (const card of cards) {
+        const first = card.routes[0];
+        if (!first) continue;
+        if (!map.has(first.provider)) {
+          map.set(first.provider, { id: first.provider, name: first.providerName, vendor: first.vendor, cards: [] });
+          order.push(first.provider);
         }
-        map.get(key).models.push(choice);
+        map.get(first.provider).cards.push(card);
       }
-      return order.map((key) => map.get(key));
+      return order.map((id) => {
+        const group = map.get(id);
+        group.cards.sort((a, b) => a.name.localeCompare(b.name));
+        return group;
+      });
     }
 
     /**
-     * Case-insensitive filter over model name / vendor / provider / channel / id.
-     * @param {ReturnType<typeof toChoices>} choices
+     * Filter cards. Space-separated terms, every term must match somewhere in the
+     * model's name, its services or its ids — `deepseek pro` matches
+     * `DeepSeek V4 Pro` on any channel.
+     * @param {ReturnType<typeof toCards>} cards
      * @param {string} query
      */
-    function filterChoices(choices, query) {
-      const needle = String(query || "").trim().toLowerCase();
-      if (!needle) return choices;
-      return choices.filter((choice) =>
-        `${choice.name} ${choice.vendor.label} ${choice.providerName} ${choice.channel || ""} ${choice.model}`
-          .toLowerCase()
-          .includes(needle),
-      );
+    function filterChoices(cards, query) {
+      const terms = String(query || "")
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (!terms.length) return cards;
+      return cards.filter((card) => {
+        const haystack = [
+          card.name,
+          card.vendor.label,
+          ...card.routes.flatMap((route) => [route.providerName, route.channel, route.model]),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return terms.every((term) => haystack.includes(term));
+      });
     }
 
     /**
-     * Providers the host could not list. A gateway channel that fails to load
-     * simply has no models, so without this the panel would look like the vendor
-     * is not connected at all.
+     * Providers the host could not list. A channel that fails to load simply has
+     * no models, so without this the panel would look like nothing is connected.
      * @param {{ id?: string, name?: string, message?: string }[]} failures
      * @returns {{ id: string, text: string }[]}
      */
@@ -751,12 +600,14 @@ window.__ModuleLoader__.load({
 
       /**
        * Stable snapshot: the same directory state always returns the same object,
-       * which is what `useSyncExternalStore` requires.
+       * which is what `useSyncExternalStore` requires. React calls this several
+       * times per render pass, so the identity check is the only recompute gate.
        */
       function getSnapshot() {
         const state = directory.getSnapshot();
         if (state === lastState && lastSnapshot) return lastSnapshot;
-        const choices = toChoices(state?.groups || []);
+        const routes = toRoutes(state?.groups || []);
+        const cards = toCards(routes);
         lastState = state;
         lastSnapshot = {
           status: state?.status ?? "ready",
@@ -764,27 +615,29 @@ window.__ModuleLoader__.load({
           groups: state?.groups || [],
           failures: state?.failures || [],
           current: state?.current ?? null,
-          choices,
-          providers: toProviders(choices),
+          routes,
+          cards,
+          providers: toProviders(cards),
         };
         return lastSnapshot;
       }
 
       return {
         getSnapshot,
-        subscribe: (listener) => directory.subscribe(listener),
+        // Bound once: React re-subscribes whenever the function identity changes.
+        subscribe: directory.subscribe.bind(directory),
         load: () => {
           if (typeof load === "function") load();
         },
-        filter: (query) => filterChoices(getSnapshot().choices, query),
+        filter: (query) => filterChoices(getSnapshot().cards, query),
         /**
          * Switch model. Pass `effortId` only when the caller picked a depth; models
          * without advertised efforts are switched with their default.
          */
-        select: (choice, effortId) =>
+        select: (route, effortId) =>
           select({
-            provider: choice.provider,
-            model: choice.model,
+            provider: route.provider,
+            model: route.model,
             ...(effortId !== undefined ? { reasoningEffort: effortId } : {}),
           }),
       };
@@ -856,6 +709,7 @@ window.__ModuleLoader__.load({
   padding:0 2px 5px;border-bottom:1px solid #f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pcm-colhead i{width:7px;height:7px;border-radius:999px;flex:0 0 auto}
 .pcm-colhead span{overflow:hidden;text-overflow:ellipsis}
+.pcm-colhead em{margin-left:auto;font-style:normal;font-weight:500;color:#94a3b8;font-variant-numeric:tabular-nums}
 .pcm-cell{display:flex;flex-direction:column;gap:5px}
 .pcm-card{position:relative;border-radius:11px;padding:6px 8px 7px;border:1px solid rgba(15,23,42,.1);
   background:#fff;cursor:pointer;transition:transform .14s ease,box-shadow .16s,border-color .16s,opacity .16s;
@@ -967,6 +821,7 @@ window.__ModuleLoader__.load({
   color:var(--pcm-muted,#94a3b8);cursor:pointer;font-size:12px;line-height:1;padding:0}
 .pcm-back:hover{background:var(--pcm-hover,#f1f5f9);color:var(--pcm-menu-fg,#0f172a)}
 .pcm-routes{display:flex;flex-wrap:wrap;gap:5px;padding:2px 0 8px;margin-bottom:4px;border-bottom:1px solid var(--pcm-border,#f1f5f9)}
+.pcm-routes-label{width:100%;font-size:10px;letter-spacing:.04em;color:var(--pcm-menu-muted,#64748b);margin-bottom:1px}
 .pcm-route{padding:3px 8px;border-radius:999px;border:1px solid var(--pcm-border,rgba(15,23,42,.1));
   background:transparent;color:var(--pcm-menu-muted,#64748b);font-size:10.5px;line-height:1.4;cursor:pointer;
   font-family:inherit;transition:background .14s,color .14s,border-color .14s}
@@ -1002,6 +857,15 @@ window.__ModuleLoader__.load({
         out.push(h("i", { key: i, className: i <= bars ? "on" : "", style: { height: `${4 + i * 2.5}px` } }));
       }
       return h("span", { className: "pcm-bars" }, out);
+    }
+
+    /**
+     * Name the service a route reaches, from what the host gave us and nothing
+     * else: the channel a gateway routes through, else the provider itself.
+     */
+    function serviceLabel(route) {
+      if (!route) return "";
+      return route.channel ? `${route.providerName} · ${route.channel}` : route.providerName;
     }
 
     // ─────────────────────────────────────────────────────────── picker
@@ -1441,67 +1305,61 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
-      // ── catalog
-      const choices = state.choices;
+      // ── catalog: routes (host entries) → cards (one model) → groups (provider)
+      const cards = state.cards;
 
-      const visibleChoices = useMemo(() => filterChoices(choices, query), [choices, query]);
+      const visibleCards = useMemo(() => filterChoices(cards, query), [cards, query]);
+      const visibleKeys = useMemo(() => new Set(visibleCards.map((card) => card.key)), [visibleCards]);
 
-      const providers = state.providers;
+      const groups = state.providers;
 
       const warnings = toWarnings(state.failures);
 
       const current = state.current;
-      const currentChoice = useMemo(
-        () => choiceOf(choices, current),
-        [choices, current],
+
+      /** The route that matches the host's active selection, or the card's first. */
+      const activeRouteOf = (card) => {
+        const match = current
+          ? card.routes.find((route) => route.provider === current.provider && route.model === current.model)
+          : null;
+        return match || card.routes[0] || null;
+      };
+
+      const currentCard = useMemo(
+        () => (current ? cards.find((card) => card.routes.some((r) => r.provider === current.provider && r.model === current.model)) || null : null),
+        [cards, current],
       );
 
       /** Is this card the one that owns the active selection? */
-      const ownsCurrent = (choice) =>
+      const ownsCurrent = (card) =>
         Boolean(
           current &&
-            (choice.routes || []).some(
-              (route) => route.provider === current.provider && route.model === current.model,
-            ),
+            card.routes.some((route) => route.provider === current.provider && route.model === current.model),
         );
 
-      // `effortLabel` / `effortsOf` come from core/reasoning.js; the UI must not
-      // keep a second copy that can drift (it used to cap the list at four).
-
-      /** Card subtitle: where the route comes from, then its reasoning depth. */
-      const sublineOf = (choice) => {
+      /** Card subtitle: how many services offer it, then the reasoning depths. */
+      const sublineOf = (card) => {
+        const route = activeRouteOf(card);
         const depth =
-          (choice.reasoning?.efforts?.length || 0) > 0 ? `${choice.reasoning.efforts.length} 档思考` : "固定深度";
-        const origin = choice.routeGroup ? "路由组" : choice.channel;
-        const extra = (choice.routes?.length || 0) > 1 ? `${choice.routes.length} 线路` : "";
-        return [origin, depth, extra].filter(Boolean).join(" · ");
+          (route?.reasoning?.efforts?.length || 0) > 0 ? `${route.reasoning.efforts.length} 档思考` : "固定深度";
+        const services = card.routes.length > 1 ? `${card.routes.length} 个来源` : "";
+        return [services, depth].filter(Boolean).join(" · ");
       };
 
-      /** Which route inside a merged card is selected right now, if any. */
-      const routeIndexFor = (choice) => {
-        if (!current) return 0;
-        const index = (choice.routes || []).findIndex(
-          (route) => route.provider === current.provider && route.model === current.model,
-        );
-        return index < 0 ? 0 : index;
-      };
-
-      const quickChoices = useMemo(() => {
+      /** Quick picks: the first card of each group, so every provider is reachable. */
+      const quickCards = useMemo(() => {
         const picked = [];
-        const route = choices.find((choice) => choice.routeGroup);
-        if (route) picked.push(route);
-        for (const column of providers) {
-          const best = column.models.find((m) => m.tier === "reasoning") || column.models[0];
-          if (best && !picked.includes(best) && picked.length < 5) picked.push(best);
+        for (const group of groups) {
+          if (picked.length >= 5) break;
+          const first = group.cards[0];
+          if (first && !picked.includes(first)) picked.push(first);
         }
         return picked;
-      }, [choices, providers]);
+      }, [groups]);
 
-      const previewChoice = hovered
-        ? choices.find((c) => choiceKey(c) === hovered) || currentChoice
-        : currentChoice;
-      const previewVendor = previewChoice ? previewChoice.vendor : providers[0] ? providers[0].vendor : VENDORS.default;
-      const previewTier = previewChoice ? TIERS.find((t) => t.key === previewChoice.tier) : null;
+      const previewCard = hovered ? cards.find((c) => c.key === hovered) || currentCard : currentCard;
+      const previewRoute = previewCard ? activeRouteOf(previewCard) : null;
+      const previewVendor = previewCard ? previewCard.vendor : groups[0] ? groups[0].vendor : VENDORS.default;
 
       // ── focus mode: lift the centred composer while the matrix is open
       const enterFocus = () => {
@@ -1634,7 +1492,7 @@ window.__ModuleLoader__.load({
             setCursor((prev) => {
               const next = prev + delta;
               if (next < 0) return 0;
-              if (next > visibleChoices.length - 1) return visibleChoices.length - 1;
+              if (next > visibleCards.length - 1) return visibleCards.length - 1;
               return next;
             });
             return;
@@ -1642,27 +1500,24 @@ window.__ModuleLoader__.load({
           if (event.key === "Enter") {
             event.preventDefault();
             if (submenu) {
-              const choice = choices.find((c) => choiceKey(c) === submenu.key);
-              const route = choice ? (choice.routes || [])[submenu.routeIndex || 0] : null;
+              const card = cards.find((c) => c.key === submenu.key);
+              const route = card ? card.routes[submenu.routeIndex || 0] : null;
               const tier = route ? effortsOf({ reasoning: route.reasoning })[subCursor] : null;
               if (route && tier) accept(route, tier.id);
               return;
             }
-            const choice = visibleChoices[cursor >= 0 ? cursor : 0];
-            if (!choice) return;
-            const node = cardRefs.current[choiceKey(choice)] || triggerRef.current;
-            if (effortsOf(choice).length) setSubCursor(0);
-            openChoice(choice, node);
+            const card = visibleCards[cursor >= 0 ? cursor : 0];
+            if (!card) return;
+            const node = cardRefs.current[card.key] || triggerRef.current;
+            if (effortsOf({ reasoning: activeRouteOf(card)?.reasoning }).length) setSubCursor(0);
+            openCard(card, node);
           }
         };
         document.addEventListener("keydown", onKey, true);
         return () => document.removeEventListener("keydown", onKey, true);
-      }, [open, submenu, cursor, subCursor, visibleChoices]);
+      }, [open, submenu, cursor, subCursor, visibleCards]);
 
-      /**
-       * Switch model. Takes a route (`{ provider, model }`) — a merged card can
-       * stand for several channels of the same model.
-       */
+      /** Switch model. Takes a route — a card can stand for several services. */
       const accept = async (route, effortId) => {
         if (!route) return;
         const selection = { provider: route.provider, model: route.model };
@@ -1681,24 +1536,23 @@ window.__ModuleLoader__.load({
         closePanel();
       };
 
-      const openChoice = (choice, node) => {
-        if (locked || !choice) return;
-        const key = choiceKey(choice);
+      const openCard = (card, node) => {
+        if (locked || !card) return;
         // Same card again → treat as "cancel this bubble".
-        if (submenu && submenu.key === key) {
+        if (submenu && submenu.key === card.key) {
           setSubmenu(null);
           return;
         }
-        const routes = choice.routes || [];
-        const routeIndex = routeIndexFor(choice);
-        const route = routes[routeIndex] || choice;
+        const route = activeRouteOf(card);
+        if (!route) return;
         const efforts = (route.reasoning && route.reasoning.efforts) || [];
         if (!efforts.length) {
           accept(route);
           return;
         }
+        const routeIndex = Math.max(card.routes.indexOf(route), 0);
         const rect = node.getBoundingClientRect();
-        setSubmenu({ key, routeIndex, rect });
+        setSubmenu({ key: card.key, routeIndex, rect });
       };
 
       // ── trigger
@@ -1710,15 +1564,15 @@ window.__ModuleLoader__.load({
           className: "pcm-trigger",
           "data-pcm-trigger": "1",
           onClick: open ? closePanel : openPanel,
-          title: "模型能力矩阵",
+          title: "模型选择器",
           "aria-haspopup": "dialog",
           "aria-expanded": open,
         },
-        h("span", { className: "ic", style: { color: (currentChoice ? currentChoice.vendor : VENDORS.default).color } },
-          (currentChoice ? currentChoice.vendor : VENDORS.default).icon),
-        h("span", { className: "nm" }, currentChoice ? currentChoice.name : "请选择模型"),
-        currentChoice
-          ? h("span", { className: "nm", style: { color: "#94a3b8", flex: "0 0 auto" } }, `· ${effortLabel(currentChoice, current?.reasoningEffort)}`)
+        h("span", { className: "ic", style: { color: (currentCard ? currentCard.vendor : VENDORS.default).color } },
+          (currentCard ? currentCard.vendor : VENDORS.default).icon),
+        h("span", { className: "nm" }, currentCard ? currentCard.name : "请选择模型"),
+        currentCard
+          ? h("span", { className: "nm", style: { color: "#94a3b8", flex: "0 0 auto" } }, `· ${effortLabel({ reasoning: activeRouteOf(currentCard)?.reasoning }, current?.reasoningEffort)}`)
           : null,
         h("span", { className: "caret" }, "▾"),
       );
@@ -1762,7 +1616,7 @@ window.__ModuleLoader__.load({
       const COLUMN_WIDTH = 132;
       const COLUMN_GAP = 10;
       const PANEL_PADDING = 40;
-      const columnCount = Math.max(providers.length, 1);
+      const columnCount = Math.max(groups.length, 1);
       const contentWidth = PANEL_PADDING + columnCount * COLUMN_WIDTH + (columnCount - 1) * COLUMN_GAP;
       const panelWidth = Math.min(884, window.innerWidth - 28, Math.max(360, contentWidth));
       const triggerRect = triggerRef.current ? triggerRef.current.getBoundingClientRect() : null;
@@ -1785,39 +1639,31 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { className: "pcm-title" },
-            previewChoice ? previewChoice.name : "选择模型",
+            previewCard ? previewCard.name : "选择模型",
             h("span", { style: { color: "#94a3b8", fontWeight: 500, fontSize: 12.5 } }, previewVendor.label),
           ),
           h(
             "div",
             { className: "pcm-tags" },
-            previewTier ? h("span", { className: "pcm-tag", style: { background: previewVendor.soft, color: previewVendor.ink } }, previewTier.label) : null,
-            previewChoice && (previewChoice.reasoning?.efforts?.length || 0) > 0
-              ? h("span", { className: "pcm-tag" }, `${previewChoice.reasoning.efforts.length} 档思考`)
+            previewRoute && (previewRoute.reasoning?.efforts?.length || 0) > 0
+              ? h("span", { className: "pcm-tag" }, `${previewRoute.reasoning.efforts.length} 档思考`)
               : h("span", { className: "pcm-tag" }, "固定深度"),
-            previewChoice && (previewChoice.routes?.length || 0) > 1
-              ? h("span", { className: "pcm-tag" }, `${previewChoice.routes.length} 线路`)
+            previewCard && previewCard.routes.length > 1
+              ? h("span", { className: "pcm-tag" }, `${previewCard.routes.length} 个来源`)
               : null,
-            ...(previewChoice ? previewChoice.badges.map((badge) => h("span", { key: badge, className: "pcm-tag" }, badge)) : []),
-            previewChoice && previewChoice.rate
-              ? h("span", { className: "pcm-tag", style: { background: "#fdf4ff", color: "#a21caf" } }, `倍率 ${previewChoice.rate}`)
+            previewRoute && previewRoute.rate
+              ? h("span", { className: "pcm-tag", style: { background: "#fdf4ff", color: "#a21caf" } }, `倍率 ${previewRoute.rate}`)
               : null,
-            currentChoice && previewChoice && ownsCurrent(previewChoice)
+            previewCard && ownsCurrent(previewCard)
               ? h("span", { className: "pcm-tag", style: { background: "#eff6ff", color: "#1d4ed8" } }, "当前使用")
               : null,
           ),
           h(
             "div",
             { className: "pcm-desc" },
-            previewChoice
-              ? [
-                  previewChoice.routeGroup ? "路由组" : previewChoice.providerName,
-                  previewChoice.routeGroup ? "" : previewChoice.channel,
-                  previewTier ? previewTier.hint : "综合能力",
-                ]
-                  .filter(Boolean)
-                  .join(" · ") + (previewChoice.badges.length ? ` · ${previewChoice.badges.join(" / ")}` : "")
-              : "该模型暂无可显示的厂商。",
+            previewCard
+              ? previewCard.routes.map((route) => route.channel || route.providerName).join(" / ")
+              : "目录里暂无可显示的模型。",
           ),
         ),
       );
@@ -1825,77 +1671,64 @@ window.__ModuleLoader__.load({
       const quick = h(
         "div",
         { className: "pcm-quick", onMouseLeave: () => setHovered(null) },
-        quickChoices.map((choice) =>
+        quickCards.map((card) =>
           h(
             "button",
             {
-              key: choiceKey(choice),
+              key: card.key,
               type: "button",
               className: "pcm-pill",
-              onMouseEnter: () => setHovered(choiceKey(choice)),
-              onClick: () => openChoice(choice, cardRefs.current[choiceKey(choice)] || triggerRef.current),
+              onMouseEnter: () => setHovered(card.key),
+              onClick: () => openCard(card, cardRefs.current[card.key] || triggerRef.current),
             },
-            h("i", { className: "dot", style: { background: choice.vendor.color } }),
-            h("span", null, choice.routeGroup ? "路由组 · " + choice.name : choice.channel ? `${choice.name} · ${choice.channel}` : choice.name),
-            h("span", { style: { color: "#94a3b8" } }, TIERS.find((t) => t.key === choice.tier)?.label || ""),
+            h("i", { className: "dot", style: { background: card.vendor.color } }),
+            h("span", null, card.name),
           ),
         ),
       );
 
       /** One model card. */
-      const cardOf = (choice) => {
-        const key = choiceKey(choice);
-        const selected = ownsCurrent(choice);
+      const cardOf = (card) => {
+        const selected = ownsCurrent(card);
         return h(
           "button",
           {
-            key,
+            key: card.key,
             type: "button",
             ref: (node) => {
-              if (node) cardRefs.current[key] = node;
+              if (node) cardRefs.current[card.key] = node;
             },
-            className: `pcm-card${selected ? " sel" : ""}${cursor >= 0 && visibleChoices[cursor] === choice ? " hot" : ""}`,
+            className: `pcm-card${selected ? " sel" : ""}${cursor >= 0 && visibleCards[cursor] === card ? " hot" : ""}`,
             style: {
-              background: selected ? choice.vendor.soft : "#fff",
-              borderColor: selected ? "#2563eb" : `${choice.vendor.color}44`,
-              boxShadow: selected ? undefined : `inset 0 0 0 1px ${choice.vendor.color}12`,
+              background: selected ? card.vendor.soft : "#fff",
+              borderColor: selected ? "#2563eb" : `${card.vendor.color}44`,
+              boxShadow: selected ? undefined : `inset 0 0 0 1px ${card.vendor.color}12`,
             },
-            onMouseEnter: () => setHovered(key),
-            onClick: () => openChoice(choice, cardRefs.current[key]),
+            onMouseEnter: () => setHovered(card.key),
+            onClick: () => openCard(card, cardRefs.current[card.key]),
           },
-          h("span", { className: "nm" }, choice.name),
-          h("span", { className: "sub" }, sublineOf(choice)),
-          choice.badges.length || choice.rate
-            ? h(
-                "span",
-                { className: "bd" },
-                [
-                  ...(choice.rate ? [h("i", { key: "rate", style: { background: "rgba(217,70,239,.14)", color: "#a21caf" } }, choice.rate)] : []),
-                  ...choice.badges.map((badge) => h("i", { key: badge }, badge)),
-                ],
-              )
-            : null,
+          h("span", { className: "nm" }, card.name),
+          h("span", { className: "sub" }, sublineOf(card)),
         );
       };
 
       const matrix = h(
         "div",
-        { className: "pcm-matrix", onMouseLeave: () => setHovered(null), style: { gridTemplateColumns: `repeat(${Math.max(providers.length, 1)},minmax(132px,176px))` } },
-        providers.map((column) => {
-          // Cards pack from the top of the column. A tier with no model must not
-          // reserve a row, or every column starts at a different height.
-          const mine = column.models.filter((choice) => visibleChoices.includes(choice));
-          const ordered = TIERS.flatMap((tier) => mine.filter((choice) => choice.tier === tier.key));
+        { className: "pcm-matrix", onMouseLeave: () => setHovered(null), style: { gridTemplateColumns: `repeat(${Math.max(groups.length, 1)},minmax(150px,220px))` } },
+        groups.map((group) => {
+          const mine = group.cards.filter((card) => visibleKeys.has(card.key));
+          if (!mine.length) return null;
           return h(
             "div",
-            { key: column.id, className: "pcm-col" },
+            { key: group.id, className: "pcm-col" },
             h(
               "div",
               { className: "pcm-colhead" },
-              h("i", { style: { background: column.vendor.color } }),
-              h("span", null, column.vendor.label),
+              h("i", { style: { background: group.vendor.color } }),
+              h("span", null, group.name),
+              h("em", null, `${mine.length}`),
             ),
-            ordered.length ? h("div", { className: "pcm-cell" }, ordered.map(cardOf)) : null,
+            h("div", { className: "pcm-cell" }, mine.map(cardOf)),
           );
         }),
       );
@@ -1905,18 +1738,10 @@ window.__ModuleLoader__.load({
       const legend = h(
         "div",
         { className: "pcm-legend" },
-        ...TIERS.map((tier) =>
-          h(
-            "span",
-            { key: tier.key, className: "item" },
-            h("i", { style: { background: "#cbd5e1" } }),
-            `${tier.label} · ${tier.hint}`,
-          ),
-        ),
         h(
           "span",
           { className: "pcm-count" },
-          `${providers.length} 厂商 · ${choices.length} 模型`,
+          `${groups.length} 个来源 · ${cards.length} 个模型 · ${state.routes.length} 条线路`,
         ),
       );
       const panel = h(
@@ -1964,7 +1789,7 @@ window.__ModuleLoader__.load({
             ref: searchRef,
             type: "search",
             value: query,
-            placeholder: "搜索模型 / 厂商 / 渠道…（↑↓ 选择，Enter 确认）",
+            placeholder: "搜索模型 / 来源…（↑↓ 选择，Enter 确认）",
             onChange: (event) => {
               setQuery(event.target.value);
               setCursor(-1);
@@ -1981,7 +1806,7 @@ window.__ModuleLoader__.load({
             )
           : null,
         matrixViewport,
-        visibleChoices.length === 0
+        visibleCards.length === 0
           ? h("div", { className: "pcm-empty" }, "没有匹配的模型，换个关键词试试")
           : null,
         legend,
@@ -1989,15 +1814,15 @@ window.__ModuleLoader__.load({
 
       let menu = null;
       if (submenu) {
-        const choice = choices.find((c) => choiceKey(c) === submenu.key);
-        if (choice) {
-          const routes = choice.routes || [];
+        const card = cards.find((c) => c.key === submenu.key);
+        if (card) {
+          const routes = card.routes;
           const routeIndex = Math.min(Math.max(submenu.routeIndex || 0, 0), Math.max(routes.length - 1, 0));
-          const route = routes[routeIndex] || choice;
-          const efforts = effortsOf({ reasoning: route.reasoning });
+          const route = routes[routeIndex] || routes[0];
+          const efforts = effortsOf({ reasoning: route?.reasoning });
           const rect = submenu.rect;
-          const mw = 272;
-          const mh = 96 + efforts.length * 44 + (routes.length > 1 ? 44 : 0);
+          const mw = 300;
+          const mh = 96 + efforts.length * 44 + (routes.length > 1 ? 56 : 0);
           const toRight = rect.left + rect.width / 2 < window.innerWidth / 2;
           let left = toRight ? rect.right + 16 : rect.left - mw - 16;
           left = Math.max(12, Math.min(left, window.innerWidth - mw - 12));
@@ -2028,25 +1853,26 @@ window.__ModuleLoader__.load({
               ),
               h(
                 "div",
-                { className: "dot", style: { background: choice.vendor.soft, color: choice.vendor.ink } },
-                choice.vendor.icon,
+                { className: "dot", style: { background: card.vendor.soft, color: card.vendor.ink } },
+                card.vendor.icon,
               ),
               h(
                 "div",
                 { style: { minWidth: 0 } },
-                h("div", { className: "nm" }, choice.name),
+                h("div", { className: "nm" }, card.name),
                 h(
                   "div",
                   { className: "ds" },
-                  [choice.vendor.label, route.channel, route.rate, "思考深度"].filter(Boolean).join(" · "),
+                  [serviceLabel(route), route?.rate, "思考深度"].filter(Boolean).join(" · "),
                 ),
               ),
             ),
-            // One model, several channels: let the user pick which route to use.
+            // One model, several services: pick which one to send the request to.
             routes.length > 1
               ? h(
                   "div",
                   { className: "pcm-routes" },
+                  h("div", { className: "pcm-routes-label" }, "来源"),
                   routes.map((item, index) =>
                     h(
                       "button",
@@ -2060,9 +1886,7 @@ window.__ModuleLoader__.load({
                           setSubmenu((prev) => (prev ? { ...prev, routeIndex: index } : prev));
                         },
                       },
-                      // A route without a channel prefix is a provider serving the
-                      // model directly; name that provider instead of a vague "直连".
-                      item.channel || item.providerName || item.provider,
+                      serviceLabel(item),
                     ),
                   ),
                 )
@@ -2070,6 +1894,7 @@ window.__ModuleLoader__.load({
             efforts.map((tier) => {
               const on =
                 Boolean(current) &&
+                route &&
                 current.provider === route.provider &&
                 current.model === route.model &&
                 (current.reasoningEffort === tier.id ||

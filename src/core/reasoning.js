@@ -1,27 +1,22 @@
 /**
- * Reasoning-effort mapping — pure functions, no assumptions about array order.
+ * Reasoning-effort mapping — pure functions, keyed by the vendor's own name.
  */
-
-/** Preset copy, used only when the vendor's own effort name matches. */
-export const EFFORT_TIERS = [
-  { name: "Low", sub: "极速响应" },
-  { name: "Medium", sub: "平衡速度与推理" },
-  { name: "High", sub: "深度思考" },
-  { name: "Extra", sub: "最大推理预算" },
-];
-
-const STANDARD = /^(minimal|low|medium|high|extra|max)$/i;
 
 /**
- * Copy for effort names the four presets do not cover. Gateways advertise
- * `off` and `xhigh` next to the standard levels, and a level's meaning should
- * not depend on where it happens to sit in the list.
+ * Copy per effort name. Looked up by name, never by position: a gateway lists
+ * `off, low, high, max`, so index 1 is Low and would otherwise borrow Medium's
+ * description.
  */
-const EXTRA = [
-  { test: /^off$/i, sub: "关闭思考", bars: 0 },
-  { test: /^xhigh$/i, sub: "超高推理预算" },
-  { test: /^(max|extra)$/i, sub: "最大推理预算" },
-];
+const COPY = new Map([
+  ["off", { sub: "关闭思考", bars: 0 }],
+  ["minimal", { sub: "极速响应", bars: 1 }],
+  ["low", { sub: "极速响应", bars: 2 }],
+  ["medium", { sub: "平衡速度与推理", bars: 3 }],
+  ["high", { sub: "深度思考", bars: 4 }],
+  ["xhigh", { sub: "超高推理预算", bars: 5 }],
+  ["max", { sub: "最大推理预算", bars: 5 }],
+  ["extra", { sub: "最大推理预算", bars: 5 }],
+]);
 
 /** Gateways offer up to five levels (`low…xhigh, max`); never truncate to four. */
 const MAX_ROWS = 6;
@@ -29,28 +24,23 @@ const MAX_ROWS = 6;
 /**
  * Map a model's advertised efforts into display rows.
  *
- * Never assume index 0 means "Low": the label is the vendor's real name, and the
- * preset copy is applied only when that name is a standard one.
+ * The label is always the vendor's own name, and the description comes from
+ * that name — a level's meaning never depends on where it sits in the list.
  *
  * @param {{ reasoning?: { efforts?: { id: string, name: string }[] } }} choice
  * @returns {{ id?: string, label: string, sub: string, bars: number }[]}
  */
 export function effortsOf(choice) {
   const efforts = (choice?.reasoning?.efforts || []).slice(0, MAX_ROWS);
-  if (!efforts.length) return [];
   return efforts.map((effort, index) => {
-    const tier = EFFORT_TIERS[index];
     const name = String(effort.name ?? "");
-    const extra = EXTRA.find((item) => item.test.test(name));
-    const same = tier && name.toLowerCase() === tier.name.toLowerCase();
+    const known = COPY.get(name.toLowerCase());
     return {
       id: effort.id,
-      label: same ? tier.name : name,
-      sub: extra ? extra.sub : tier && STANDARD.test(name) ? tier.sub : "自定义推理预算",
-      bars:
-        extra && extra.bars !== undefined
-          ? extra.bars
-          : Math.max(1, Math.round(((index + 1) / efforts.length) * 4)),
+      label: name,
+      sub: known ? known.sub : "自定义推理预算",
+      // Unknown names still need a bar count that grows with position.
+      bars: known ? Math.min(known.bars, 4) : Math.max(1, Math.round(((index + 1) / efforts.length) * 4)),
     };
   });
 }

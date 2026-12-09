@@ -13,6 +13,33 @@
 >
 > 验证通过则发布 0.4.4 stable；期间只修回归，不加功能。
 
+## 0.6.0 — 2026-12-09
+
+**重构：三层数据模型，删除全部身份推断**
+
+此前 8 个版本都在修同一个根因：插件试图把目录里指向同一模型的条目合并成一张卡，再在气泡里选线路。这个「合并」层需要不断回答「这两个来源算不算同一个服务」，而这个问题没有稳定答案（WorkBuddy 国内与国际、qoder 与 qoder-cn、官方直连与网关转发……），所以每次新增一种组合就带出一个新 bug。
+
+改为三层，每层只做一件事：
+
+- **route**：目录里的一条，宿主列了就保留，不合并不丢弃。
+- **card**：同一个模型（按归一化名字）的多条 route 合成一张卡，每条 route 保留自己的 provider、model id、渠道、倍率与推理档位。
+- **group**：按 provider 分组。provider 是宿主给的事实，不需要推断。
+
+具体变化：
+
+- 删除 `mergeRoutes` 的 `upstream` / `official` 推断与写死的 `CHANNEL_PRIORITY` 渠道优先级表。
+- 线路标签改为「provider 显示名 · 渠道」，例如 `Magpie · workbuddy`、`DeepSeek 账号`。不再有 `直连` 这种无法追溯的文案。
+- `vendorOf` 去掉子串匹配。`workbuddy-global` 不再因为 `.includes("workbuddy")` 借用 WorkBuddy 的品牌；未登记的 id 直接用宿主给的显示名。
+- 删除 `classifier.js`（三档能力分类）。它依赖模型名正则，且固定的档位行造成了列内空洞。卡片按名字排序。
+- `reasoning.js` 的档位文案改为按名字查表。此前按下标取，`off, low, high, max` 里的 Low 会拿到 Medium 的「平衡速度与推理」。
+- 搜索改为空格分隔多词，每个词都要命中（`deepseek pro`）。
+- 控制器 `subscribe` 在构造时 bind 一次，避免 React 每次渲染重新订阅。
+- 文档与类型同步：`ModelRoute` / `ModelCard` / `ProviderGroup` 成为契约。
+
+代码量：`catalog.js` 287 → 180 行，`vendor.js` 78 → 50 行，`reasoning.js` 70 → 56 行，删除 `classifier.js` 49 行。测试从 80 条重写为 20 条核心用例。
+
+新增 `demo/mock-mixed-catalog.json`：网关与原生 provider 并存的目录。
+
 ## 0.5.10 — 2026-12-09
 
 **线路标签不再显示「直连」**

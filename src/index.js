@@ -9,9 +9,8 @@
  *   props { available, directory (store), load(), select(selection), locked }
  */
 import { VENDORS } from "./core/vendor.js";
-import { TIERS } from "./core/classifier.js";
 import { effortsOf, effortLabel } from "./core/reasoning.js";
-import { toChoices, toProviders, filterChoices, toWarnings, choiceKey, choiceOf } from "./core/catalog.js";
+import { filterChoices, toWarnings } from "./core/catalog.js";
 import { seatBox, panelBox, positionedBodyOrigin } from "./core/positioning.js";
 import { createBurstGuard } from "./core/burst.js";
 import { detectContainingBlock } from "./core/containing-block.js";
@@ -92,6 +91,7 @@ window.__ModuleLoader__.load({
   padding:0 2px 5px;border-bottom:1px solid #f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pcm-colhead i{width:7px;height:7px;border-radius:999px;flex:0 0 auto}
 .pcm-colhead span{overflow:hidden;text-overflow:ellipsis}
+.pcm-colhead em{margin-left:auto;font-style:normal;font-weight:500;color:#94a3b8;font-variant-numeric:tabular-nums}
 .pcm-cell{display:flex;flex-direction:column;gap:5px}
 .pcm-card{position:relative;border-radius:11px;padding:6px 8px 7px;border:1px solid rgba(15,23,42,.1);
   background:#fff;cursor:pointer;transition:transform .14s ease,box-shadow .16s,border-color .16s,opacity .16s;
@@ -203,6 +203,7 @@ window.__ModuleLoader__.load({
   color:var(--pcm-muted,#94a3b8);cursor:pointer;font-size:12px;line-height:1;padding:0}
 .pcm-back:hover{background:var(--pcm-hover,#f1f5f9);color:var(--pcm-menu-fg,#0f172a)}
 .pcm-routes{display:flex;flex-wrap:wrap;gap:5px;padding:2px 0 8px;margin-bottom:4px;border-bottom:1px solid var(--pcm-border,#f1f5f9)}
+.pcm-routes-label{width:100%;font-size:10px;letter-spacing:.04em;color:var(--pcm-menu-muted,#64748b);margin-bottom:1px}
 .pcm-route{padding:3px 8px;border-radius:999px;border:1px solid var(--pcm-border,rgba(15,23,42,.1));
   background:transparent;color:var(--pcm-menu-muted,#64748b);font-size:10.5px;line-height:1.4;cursor:pointer;
   font-family:inherit;transition:background .14s,color .14s,border-color .14s}
@@ -238,6 +239,15 @@ window.__ModuleLoader__.load({
         out.push(h("i", { key: i, className: i <= bars ? "on" : "", style: { height: `${4 + i * 2.5}px` } }));
       }
       return h("span", { className: "pcm-bars" }, out);
+    }
+
+    /**
+     * Name the service a route reaches, from what the host gave us and nothing
+     * else: the channel a gateway routes through, else the provider itself.
+     */
+    function serviceLabel(route) {
+      if (!route) return "";
+      return route.channel ? `${route.providerName} · ${route.channel}` : route.providerName;
     }
 
     // ─────────────────────────────────────────────────────────── picker
@@ -677,67 +687,61 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
-      // ── catalog
-      const choices = state.choices;
+      // ── catalog: routes (host entries) → cards (one model) → groups (provider)
+      const cards = state.cards;
 
-      const visibleChoices = useMemo(() => filterChoices(choices, query), [choices, query]);
+      const visibleCards = useMemo(() => filterChoices(cards, query), [cards, query]);
+      const visibleKeys = useMemo(() => new Set(visibleCards.map((card) => card.key)), [visibleCards]);
 
-      const providers = state.providers;
+      const groups = state.providers;
 
       const warnings = toWarnings(state.failures);
 
       const current = state.current;
-      const currentChoice = useMemo(
-        () => choiceOf(choices, current),
-        [choices, current],
+
+      /** The route that matches the host's active selection, or the card's first. */
+      const activeRouteOf = (card) => {
+        const match = current
+          ? card.routes.find((route) => route.provider === current.provider && route.model === current.model)
+          : null;
+        return match || card.routes[0] || null;
+      };
+
+      const currentCard = useMemo(
+        () => (current ? cards.find((card) => card.routes.some((r) => r.provider === current.provider && r.model === current.model)) || null : null),
+        [cards, current],
       );
 
       /** Is this card the one that owns the active selection? */
-      const ownsCurrent = (choice) =>
+      const ownsCurrent = (card) =>
         Boolean(
           current &&
-            (choice.routes || []).some(
-              (route) => route.provider === current.provider && route.model === current.model,
-            ),
+            card.routes.some((route) => route.provider === current.provider && route.model === current.model),
         );
 
-      // `effortLabel` / `effortsOf` come from core/reasoning.js; the UI must not
-      // keep a second copy that can drift (it used to cap the list at four).
-
-      /** Card subtitle: where the route comes from, then its reasoning depth. */
-      const sublineOf = (choice) => {
+      /** Card subtitle: how many services offer it, then the reasoning depths. */
+      const sublineOf = (card) => {
+        const route = activeRouteOf(card);
         const depth =
-          (choice.reasoning?.efforts?.length || 0) > 0 ? `${choice.reasoning.efforts.length} 档思考` : "固定深度";
-        const origin = choice.routeGroup ? "路由组" : choice.channel;
-        const extra = (choice.routes?.length || 0) > 1 ? `${choice.routes.length} 线路` : "";
-        return [origin, depth, extra].filter(Boolean).join(" · ");
+          (route?.reasoning?.efforts?.length || 0) > 0 ? `${route.reasoning.efforts.length} 档思考` : "固定深度";
+        const services = card.routes.length > 1 ? `${card.routes.length} 个来源` : "";
+        return [services, depth].filter(Boolean).join(" · ");
       };
 
-      /** Which route inside a merged card is selected right now, if any. */
-      const routeIndexFor = (choice) => {
-        if (!current) return 0;
-        const index = (choice.routes || []).findIndex(
-          (route) => route.provider === current.provider && route.model === current.model,
-        );
-        return index < 0 ? 0 : index;
-      };
-
-      const quickChoices = useMemo(() => {
+      /** Quick picks: the first card of each group, so every provider is reachable. */
+      const quickCards = useMemo(() => {
         const picked = [];
-        const route = choices.find((choice) => choice.routeGroup);
-        if (route) picked.push(route);
-        for (const column of providers) {
-          const best = column.models.find((m) => m.tier === "reasoning") || column.models[0];
-          if (best && !picked.includes(best) && picked.length < 5) picked.push(best);
+        for (const group of groups) {
+          if (picked.length >= 5) break;
+          const first = group.cards[0];
+          if (first && !picked.includes(first)) picked.push(first);
         }
         return picked;
-      }, [choices, providers]);
+      }, [groups]);
 
-      const previewChoice = hovered
-        ? choices.find((c) => choiceKey(c) === hovered) || currentChoice
-        : currentChoice;
-      const previewVendor = previewChoice ? previewChoice.vendor : providers[0] ? providers[0].vendor : VENDORS.default;
-      const previewTier = previewChoice ? TIERS.find((t) => t.key === previewChoice.tier) : null;
+      const previewCard = hovered ? cards.find((c) => c.key === hovered) || currentCard : currentCard;
+      const previewRoute = previewCard ? activeRouteOf(previewCard) : null;
+      const previewVendor = previewCard ? previewCard.vendor : groups[0] ? groups[0].vendor : VENDORS.default;
 
       // ── focus mode: lift the centred composer while the matrix is open
       const enterFocus = () => {
@@ -870,7 +874,7 @@ window.__ModuleLoader__.load({
             setCursor((prev) => {
               const next = prev + delta;
               if (next < 0) return 0;
-              if (next > visibleChoices.length - 1) return visibleChoices.length - 1;
+              if (next > visibleCards.length - 1) return visibleCards.length - 1;
               return next;
             });
             return;
@@ -878,27 +882,24 @@ window.__ModuleLoader__.load({
           if (event.key === "Enter") {
             event.preventDefault();
             if (submenu) {
-              const choice = choices.find((c) => choiceKey(c) === submenu.key);
-              const route = choice ? (choice.routes || [])[submenu.routeIndex || 0] : null;
+              const card = cards.find((c) => c.key === submenu.key);
+              const route = card ? card.routes[submenu.routeIndex || 0] : null;
               const tier = route ? effortsOf({ reasoning: route.reasoning })[subCursor] : null;
               if (route && tier) accept(route, tier.id);
               return;
             }
-            const choice = visibleChoices[cursor >= 0 ? cursor : 0];
-            if (!choice) return;
-            const node = cardRefs.current[choiceKey(choice)] || triggerRef.current;
-            if (effortsOf(choice).length) setSubCursor(0);
-            openChoice(choice, node);
+            const card = visibleCards[cursor >= 0 ? cursor : 0];
+            if (!card) return;
+            const node = cardRefs.current[card.key] || triggerRef.current;
+            if (effortsOf({ reasoning: activeRouteOf(card)?.reasoning }).length) setSubCursor(0);
+            openCard(card, node);
           }
         };
         document.addEventListener("keydown", onKey, true);
         return () => document.removeEventListener("keydown", onKey, true);
-      }, [open, submenu, cursor, subCursor, visibleChoices]);
+      }, [open, submenu, cursor, subCursor, visibleCards]);
 
-      /**
-       * Switch model. Takes a route (`{ provider, model }`) — a merged card can
-       * stand for several channels of the same model.
-       */
+      /** Switch model. Takes a route — a card can stand for several services. */
       const accept = async (route, effortId) => {
         if (!route) return;
         const selection = { provider: route.provider, model: route.model };
@@ -917,24 +918,23 @@ window.__ModuleLoader__.load({
         closePanel();
       };
 
-      const openChoice = (choice, node) => {
-        if (locked || !choice) return;
-        const key = choiceKey(choice);
+      const openCard = (card, node) => {
+        if (locked || !card) return;
         // Same card again → treat as "cancel this bubble".
-        if (submenu && submenu.key === key) {
+        if (submenu && submenu.key === card.key) {
           setSubmenu(null);
           return;
         }
-        const routes = choice.routes || [];
-        const routeIndex = routeIndexFor(choice);
-        const route = routes[routeIndex] || choice;
+        const route = activeRouteOf(card);
+        if (!route) return;
         const efforts = (route.reasoning && route.reasoning.efforts) || [];
         if (!efforts.length) {
           accept(route);
           return;
         }
+        const routeIndex = Math.max(card.routes.indexOf(route), 0);
         const rect = node.getBoundingClientRect();
-        setSubmenu({ key, routeIndex, rect });
+        setSubmenu({ key: card.key, routeIndex, rect });
       };
 
       // ── trigger
@@ -946,15 +946,15 @@ window.__ModuleLoader__.load({
           className: "pcm-trigger",
           "data-pcm-trigger": "1",
           onClick: open ? closePanel : openPanel,
-          title: "模型能力矩阵",
+          title: "模型选择器",
           "aria-haspopup": "dialog",
           "aria-expanded": open,
         },
-        h("span", { className: "ic", style: { color: (currentChoice ? currentChoice.vendor : VENDORS.default).color } },
-          (currentChoice ? currentChoice.vendor : VENDORS.default).icon),
-        h("span", { className: "nm" }, currentChoice ? currentChoice.name : "请选择模型"),
-        currentChoice
-          ? h("span", { className: "nm", style: { color: "#94a3b8", flex: "0 0 auto" } }, `· ${effortLabel(currentChoice, current?.reasoningEffort)}`)
+        h("span", { className: "ic", style: { color: (currentCard ? currentCard.vendor : VENDORS.default).color } },
+          (currentCard ? currentCard.vendor : VENDORS.default).icon),
+        h("span", { className: "nm" }, currentCard ? currentCard.name : "请选择模型"),
+        currentCard
+          ? h("span", { className: "nm", style: { color: "#94a3b8", flex: "0 0 auto" } }, `· ${effortLabel({ reasoning: activeRouteOf(currentCard)?.reasoning }, current?.reasoningEffort)}`)
           : null,
         h("span", { className: "caret" }, "▾"),
       );
@@ -998,7 +998,7 @@ window.__ModuleLoader__.load({
       const COLUMN_WIDTH = 132;
       const COLUMN_GAP = 10;
       const PANEL_PADDING = 40;
-      const columnCount = Math.max(providers.length, 1);
+      const columnCount = Math.max(groups.length, 1);
       const contentWidth = PANEL_PADDING + columnCount * COLUMN_WIDTH + (columnCount - 1) * COLUMN_GAP;
       const panelWidth = Math.min(884, window.innerWidth - 28, Math.max(360, contentWidth));
       const triggerRect = triggerRef.current ? triggerRef.current.getBoundingClientRect() : null;
@@ -1021,39 +1021,31 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { className: "pcm-title" },
-            previewChoice ? previewChoice.name : "选择模型",
+            previewCard ? previewCard.name : "选择模型",
             h("span", { style: { color: "#94a3b8", fontWeight: 500, fontSize: 12.5 } }, previewVendor.label),
           ),
           h(
             "div",
             { className: "pcm-tags" },
-            previewTier ? h("span", { className: "pcm-tag", style: { background: previewVendor.soft, color: previewVendor.ink } }, previewTier.label) : null,
-            previewChoice && (previewChoice.reasoning?.efforts?.length || 0) > 0
-              ? h("span", { className: "pcm-tag" }, `${previewChoice.reasoning.efforts.length} 档思考`)
+            previewRoute && (previewRoute.reasoning?.efforts?.length || 0) > 0
+              ? h("span", { className: "pcm-tag" }, `${previewRoute.reasoning.efforts.length} 档思考`)
               : h("span", { className: "pcm-tag" }, "固定深度"),
-            previewChoice && (previewChoice.routes?.length || 0) > 1
-              ? h("span", { className: "pcm-tag" }, `${previewChoice.routes.length} 线路`)
+            previewCard && previewCard.routes.length > 1
+              ? h("span", { className: "pcm-tag" }, `${previewCard.routes.length} 个来源`)
               : null,
-            ...(previewChoice ? previewChoice.badges.map((badge) => h("span", { key: badge, className: "pcm-tag" }, badge)) : []),
-            previewChoice && previewChoice.rate
-              ? h("span", { className: "pcm-tag", style: { background: "#fdf4ff", color: "#a21caf" } }, `倍率 ${previewChoice.rate}`)
+            previewRoute && previewRoute.rate
+              ? h("span", { className: "pcm-tag", style: { background: "#fdf4ff", color: "#a21caf" } }, `倍率 ${previewRoute.rate}`)
               : null,
-            currentChoice && previewChoice && ownsCurrent(previewChoice)
+            previewCard && ownsCurrent(previewCard)
               ? h("span", { className: "pcm-tag", style: { background: "#eff6ff", color: "#1d4ed8" } }, "当前使用")
               : null,
           ),
           h(
             "div",
             { className: "pcm-desc" },
-            previewChoice
-              ? [
-                  previewChoice.routeGroup ? "路由组" : previewChoice.providerName,
-                  previewChoice.routeGroup ? "" : previewChoice.channel,
-                  previewTier ? previewTier.hint : "综合能力",
-                ]
-                  .filter(Boolean)
-                  .join(" · ") + (previewChoice.badges.length ? ` · ${previewChoice.badges.join(" / ")}` : "")
-              : "该模型暂无可显示的厂商。",
+            previewCard
+              ? previewCard.routes.map((route) => route.channel || route.providerName).join(" / ")
+              : "目录里暂无可显示的模型。",
           ),
         ),
       );
@@ -1061,77 +1053,64 @@ window.__ModuleLoader__.load({
       const quick = h(
         "div",
         { className: "pcm-quick", onMouseLeave: () => setHovered(null) },
-        quickChoices.map((choice) =>
+        quickCards.map((card) =>
           h(
             "button",
             {
-              key: choiceKey(choice),
+              key: card.key,
               type: "button",
               className: "pcm-pill",
-              onMouseEnter: () => setHovered(choiceKey(choice)),
-              onClick: () => openChoice(choice, cardRefs.current[choiceKey(choice)] || triggerRef.current),
+              onMouseEnter: () => setHovered(card.key),
+              onClick: () => openCard(card, cardRefs.current[card.key] || triggerRef.current),
             },
-            h("i", { className: "dot", style: { background: choice.vendor.color } }),
-            h("span", null, choice.routeGroup ? "路由组 · " + choice.name : choice.channel ? `${choice.name} · ${choice.channel}` : choice.name),
-            h("span", { style: { color: "#94a3b8" } }, TIERS.find((t) => t.key === choice.tier)?.label || ""),
+            h("i", { className: "dot", style: { background: card.vendor.color } }),
+            h("span", null, card.name),
           ),
         ),
       );
 
       /** One model card. */
-      const cardOf = (choice) => {
-        const key = choiceKey(choice);
-        const selected = ownsCurrent(choice);
+      const cardOf = (card) => {
+        const selected = ownsCurrent(card);
         return h(
           "button",
           {
-            key,
+            key: card.key,
             type: "button",
             ref: (node) => {
-              if (node) cardRefs.current[key] = node;
+              if (node) cardRefs.current[card.key] = node;
             },
-            className: `pcm-card${selected ? " sel" : ""}${cursor >= 0 && visibleChoices[cursor] === choice ? " hot" : ""}`,
+            className: `pcm-card${selected ? " sel" : ""}${cursor >= 0 && visibleCards[cursor] === card ? " hot" : ""}`,
             style: {
-              background: selected ? choice.vendor.soft : "#fff",
-              borderColor: selected ? "#2563eb" : `${choice.vendor.color}44`,
-              boxShadow: selected ? undefined : `inset 0 0 0 1px ${choice.vendor.color}12`,
+              background: selected ? card.vendor.soft : "#fff",
+              borderColor: selected ? "#2563eb" : `${card.vendor.color}44`,
+              boxShadow: selected ? undefined : `inset 0 0 0 1px ${card.vendor.color}12`,
             },
-            onMouseEnter: () => setHovered(key),
-            onClick: () => openChoice(choice, cardRefs.current[key]),
+            onMouseEnter: () => setHovered(card.key),
+            onClick: () => openCard(card, cardRefs.current[card.key]),
           },
-          h("span", { className: "nm" }, choice.name),
-          h("span", { className: "sub" }, sublineOf(choice)),
-          choice.badges.length || choice.rate
-            ? h(
-                "span",
-                { className: "bd" },
-                [
-                  ...(choice.rate ? [h("i", { key: "rate", style: { background: "rgba(217,70,239,.14)", color: "#a21caf" } }, choice.rate)] : []),
-                  ...choice.badges.map((badge) => h("i", { key: badge }, badge)),
-                ],
-              )
-            : null,
+          h("span", { className: "nm" }, card.name),
+          h("span", { className: "sub" }, sublineOf(card)),
         );
       };
 
       const matrix = h(
         "div",
-        { className: "pcm-matrix", onMouseLeave: () => setHovered(null), style: { gridTemplateColumns: `repeat(${Math.max(providers.length, 1)},minmax(132px,176px))` } },
-        providers.map((column) => {
-          // Cards pack from the top of the column. A tier with no model must not
-          // reserve a row, or every column starts at a different height.
-          const mine = column.models.filter((choice) => visibleChoices.includes(choice));
-          const ordered = TIERS.flatMap((tier) => mine.filter((choice) => choice.tier === tier.key));
+        { className: "pcm-matrix", onMouseLeave: () => setHovered(null), style: { gridTemplateColumns: `repeat(${Math.max(groups.length, 1)},minmax(150px,220px))` } },
+        groups.map((group) => {
+          const mine = group.cards.filter((card) => visibleKeys.has(card.key));
+          if (!mine.length) return null;
           return h(
             "div",
-            { key: column.id, className: "pcm-col" },
+            { key: group.id, className: "pcm-col" },
             h(
               "div",
               { className: "pcm-colhead" },
-              h("i", { style: { background: column.vendor.color } }),
-              h("span", null, column.vendor.label),
+              h("i", { style: { background: group.vendor.color } }),
+              h("span", null, group.name),
+              h("em", null, `${mine.length}`),
             ),
-            ordered.length ? h("div", { className: "pcm-cell" }, ordered.map(cardOf)) : null,
+            h("div", { className: "pcm-cell" }, mine.map(cardOf)),
           );
         }),
       );
@@ -1141,18 +1120,10 @@ window.__ModuleLoader__.load({
       const legend = h(
         "div",
         { className: "pcm-legend" },
-        ...TIERS.map((tier) =>
-          h(
-            "span",
-            { key: tier.key, className: "item" },
-            h("i", { style: { background: "#cbd5e1" } }),
-            `${tier.label} · ${tier.hint}`,
-          ),
-        ),
         h(
           "span",
           { className: "pcm-count" },
-          `${providers.length} 厂商 · ${choices.length} 模型`,
+          `${groups.length} 个来源 · ${cards.length} 个模型 · ${state.routes.length} 条线路`,
         ),
       );
       const panel = h(
@@ -1200,7 +1171,7 @@ window.__ModuleLoader__.load({
             ref: searchRef,
             type: "search",
             value: query,
-            placeholder: "搜索模型 / 厂商 / 渠道…（↑↓ 选择，Enter 确认）",
+            placeholder: "搜索模型 / 来源…（↑↓ 选择，Enter 确认）",
             onChange: (event) => {
               setQuery(event.target.value);
               setCursor(-1);
@@ -1217,7 +1188,7 @@ window.__ModuleLoader__.load({
             )
           : null,
         matrixViewport,
-        visibleChoices.length === 0
+        visibleCards.length === 0
           ? h("div", { className: "pcm-empty" }, "没有匹配的模型，换个关键词试试")
           : null,
         legend,
@@ -1225,15 +1196,15 @@ window.__ModuleLoader__.load({
 
       let menu = null;
       if (submenu) {
-        const choice = choices.find((c) => choiceKey(c) === submenu.key);
-        if (choice) {
-          const routes = choice.routes || [];
+        const card = cards.find((c) => c.key === submenu.key);
+        if (card) {
+          const routes = card.routes;
           const routeIndex = Math.min(Math.max(submenu.routeIndex || 0, 0), Math.max(routes.length - 1, 0));
-          const route = routes[routeIndex] || choice;
-          const efforts = effortsOf({ reasoning: route.reasoning });
+          const route = routes[routeIndex] || routes[0];
+          const efforts = effortsOf({ reasoning: route?.reasoning });
           const rect = submenu.rect;
-          const mw = 272;
-          const mh = 96 + efforts.length * 44 + (routes.length > 1 ? 44 : 0);
+          const mw = 300;
+          const mh = 96 + efforts.length * 44 + (routes.length > 1 ? 56 : 0);
           const toRight = rect.left + rect.width / 2 < window.innerWidth / 2;
           let left = toRight ? rect.right + 16 : rect.left - mw - 16;
           left = Math.max(12, Math.min(left, window.innerWidth - mw - 12));
@@ -1264,25 +1235,26 @@ window.__ModuleLoader__.load({
               ),
               h(
                 "div",
-                { className: "dot", style: { background: choice.vendor.soft, color: choice.vendor.ink } },
-                choice.vendor.icon,
+                { className: "dot", style: { background: card.vendor.soft, color: card.vendor.ink } },
+                card.vendor.icon,
               ),
               h(
                 "div",
                 { style: { minWidth: 0 } },
-                h("div", { className: "nm" }, choice.name),
+                h("div", { className: "nm" }, card.name),
                 h(
                   "div",
                   { className: "ds" },
-                  [choice.vendor.label, route.channel, route.rate, "思考深度"].filter(Boolean).join(" · "),
+                  [serviceLabel(route), route?.rate, "思考深度"].filter(Boolean).join(" · "),
                 ),
               ),
             ),
-            // One model, several channels: let the user pick which route to use.
+            // One model, several services: pick which one to send the request to.
             routes.length > 1
               ? h(
                   "div",
                   { className: "pcm-routes" },
+                  h("div", { className: "pcm-routes-label" }, "来源"),
                   routes.map((item, index) =>
                     h(
                       "button",
@@ -1296,9 +1268,7 @@ window.__ModuleLoader__.load({
                           setSubmenu((prev) => (prev ? { ...prev, routeIndex: index } : prev));
                         },
                       },
-                      // A route without a channel prefix is a provider serving the
-                      // model directly; name that provider instead of a vague "直连".
-                      item.channel || item.providerName || item.provider,
+                      serviceLabel(item),
                     ),
                   ),
                 )
@@ -1306,6 +1276,7 @@ window.__ModuleLoader__.load({
             efforts.map((tier) => {
               const on =
                 Boolean(current) &&
+                route &&
                 current.provider === route.provider &&
                 current.model === route.model &&
                 (current.reasoningEffort === tier.id ||
