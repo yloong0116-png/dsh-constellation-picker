@@ -86,14 +86,13 @@ window.__ModuleLoader__.load({
   scrollbar-width:thin;scrollbar-color:#cbd5e1 transparent}
 .pcm-matrix-viewport::-webkit-scrollbar{width:9px;height:9px}
 .pcm-matrix-viewport::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:999px;border:2px solid transparent;background-clip:padding-box}
-.pcm-matrix{display:grid;gap:10px;min-width:842px;padding:0 1px 1px}
+.pcm-matrix{display:grid;gap:10px;min-width:0;padding:0 1px 1px}
 .pcm-col{display:flex;flex-direction:column;gap:6px;min-width:0}
 .pcm-colhead{display:flex;align-items:center;gap:6px;font-size:11px;color:#475569;font-weight:600;
   padding:0 2px 5px;border-bottom:1px solid #f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pcm-colhead i{width:7px;height:7px;border-radius:999px;flex:0 0 auto}
 .pcm-colhead span{overflow:hidden;text-overflow:ellipsis}
 .pcm-cell{display:flex;flex-direction:column;gap:5px}
-.pcm-cell .pcm-card.ghost{min-height:52px;justify-content:center}
 .pcm-card{position:relative;border-radius:11px;padding:6px 8px 7px;border:1px solid rgba(15,23,42,.1);
   background:#fff;cursor:pointer;transition:transform .14s ease,box-shadow .16s,border-color .16s,opacity .16s;
   overflow:hidden;text-align:left}
@@ -105,9 +104,6 @@ window.__ModuleLoader__.load({
 .pcm-card .bd{display:flex;gap:3px;margin-top:4px;flex-wrap:wrap}
 .pcm-card .bd i{font-style:normal;font-size:9px;line-height:1;padding:2px 4px;border-radius:4px;background:rgba(15,23,42,.05);color:#64748b}
 .pcm-card.sel{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.16),0 8px 18px -10px rgba(37,99,235,.5)}
-.pcm-card.ghost{opacity:.34;cursor:default;border-style:dashed}
-.pcm-card.ghost:hover{transform:none;box-shadow:none}
-.pcm-card.ghost .nm{font-weight:500}
 
 .pcm-legend{display:flex;align-items:center;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9;
   font-size:10.5px;color:#94a3b8;flex-wrap:wrap}
@@ -176,8 +172,6 @@ window.__ModuleLoader__.load({
 .pcm-panel .pcm-card .nm{color:#111111;font-size:12px;font-weight:650;letter-spacing:-.01em}
 .pcm-panel .pcm-card .sub{color:var(--pcm-card-muted,#94a3b8)}
 .pcm-panel .pcm-card .bd i{background:rgba(15,23,42,.06);color:var(--pcm-card-muted,#64748b)}
-.pcm-panel .pcm-card.ghost{background:transparent}
-.pcm-panel .pcm-card.ghost .nm{color:#9aa4b2;font-weight:500}
 .pcm-panel .pcm-card.sel{box-shadow:0 0 0 3px var(--pcm-glow,rgba(37,99,235,.16)),0 8px 18px -10px rgba(15,23,42,.4)}
 .pcm-panel .pcm-search input{background:var(--pcm-surface2,#f8fafc);color:var(--pcm-strong,#0f172a);
   border-color:var(--pcm-border,rgba(15,23,42,.12))}
@@ -411,6 +405,24 @@ window.__ModuleLoader__.load({
           resizeObserver = new ResizeObserver(() => burst(300));
         }
 
+        /**
+         * Is this node part of our own UI?
+         *
+         * The panel, the bubble and the chip are portalled to <body>, so they sit
+         * outside `rootRef` and a plain `root.contains(node)` test misses them.
+         * Without this guard the anchor search can pick one of our own cards as
+         * "the stock model button" and hide it.
+         */
+        const isPickerNode = (node) => {
+          for (let el = node; el && el !== document.body; el = el.parentElement) {
+            if (el === rootRef.current) return true;
+            const cls = el.className;
+            if (typeof cls === "string" && /(^|\s)pcm-/.test(cls)) return true;
+            if (el.hasAttribute && el.hasAttribute("data-pcm-menu")) return true;
+          }
+          return false;
+        };
+
         const locate = () => {
           if (seatMode) return; // the stock button is gone; the chip anchors itself
           const root = rootRef.current;
@@ -425,7 +437,7 @@ window.__ModuleLoader__.load({
             return null;
           })();
           let target = null;
-          if (hiddenNode && hiddenNode.isConnected) {
+          if (hiddenNode && hiddenNode.isConnected && !isPickerNode(hiddenNode)) {
             const box = hiddenNode.getBoundingClientRect();
             const text = (hiddenNode.textContent || "").replace(/\s+/g, " ");
             // Structure first: an icon-only or aria-relabelled seat must still pass.
@@ -448,6 +460,7 @@ window.__ModuleLoader__.load({
             const candidates = [];
             for (const node of scope.querySelectorAll("button, [role='button']")) {
               if (root && root.contains(node)) continue;
+              if (isPickerNode(node)) continue;
               const rect = node.getBoundingClientRect();
               if (rect.width < 36 || rect.height < 16 || rect.width > 460) continue;
               const text = (node.textContent || "").replace(/\s+/g, " ").trim();
@@ -949,7 +962,14 @@ window.__ModuleLoader__.load({
       }
 
       // ── panel body
-      const panelWidth = Math.min(884, window.innerWidth - 28);
+      // The panel sizes to its columns instead of staying 884px wide with a
+      // single vendor and a field of empty space beside it.
+      const COLUMN_WIDTH = 132;
+      const COLUMN_GAP = 10;
+      const PANEL_PADDING = 40;
+      const columnCount = Math.max(providers.length, 1);
+      const contentWidth = PANEL_PADDING + columnCount * COLUMN_WIDTH + (columnCount - 1) * COLUMN_GAP;
+      const panelWidth = Math.min(884, window.innerWidth - 28, Math.max(360, contentWidth));
       const triggerRect = triggerRef.current ? triggerRef.current.getBoundingClientRect() : null;
       const triggerCenter = triggerRect ? triggerRect.left + triggerRect.width / 2 : window.innerWidth / 2;
       const panelLeft = Math.round(Math.min(Math.max(triggerCenter - panelWidth / 2, 14), window.innerWidth - panelWidth - 14));
@@ -1002,7 +1022,7 @@ window.__ModuleLoader__.load({
                 ]
                   .filter(Boolean)
                   .join(" · ") + (previewChoice.badges.length ? ` · ${previewChoice.badges.join(" / ")}` : "")
-              : "该厂商尚未接入：把模型加进目录后会自动出现在这一列。",
+              : "该模型暂无可显示的厂商。",
           ),
         ),
       );
@@ -1065,7 +1085,7 @@ window.__ModuleLoader__.load({
 
       const matrix = h(
         "div",
-        { className: "pcm-matrix", onMouseLeave: () => setHovered(null), style: { gridTemplateColumns: `repeat(${Math.max(providers.length, 6)},132px)` } },
+        { className: "pcm-matrix", onMouseLeave: () => setHovered(null), style: { gridTemplateColumns: `repeat(${Math.max(providers.length, 1)},minmax(132px,176px))` } },
         providers.map((column) => {
           // Cards pack from the top of the column. A tier with no model must not
           // reserve a row, or every column starts at a different height.
@@ -1080,22 +1100,7 @@ window.__ModuleLoader__.load({
               h("i", { style: { background: column.vendor.color } }),
               h("span", null, column.vendor.label),
             ),
-            column.ghost
-              ? TIERS.map((tier) =>
-                  h(
-                    "div",
-                    { key: tier.key, className: "pcm-cell" },
-                    h(
-                      "button",
-                      { type: "button", className: "pcm-card ghost", onMouseEnter: () => setHovered(null) },
-                      h("span", { className: "nm" }, "未接入"),
-                      h("span", { className: "sub" }, tier.label),
-                    ),
-                  ),
-                )
-              : ordered.length
-                ? h("div", { className: "pcm-cell" }, ordered.map(cardOf))
-                : null,
+            ordered.length ? h("div", { className: "pcm-cell" }, ordered.map(cardOf)) : null,
           );
         }),
       );
@@ -1116,7 +1121,7 @@ window.__ModuleLoader__.load({
         h(
           "span",
           { className: "pcm-count" },
-          `${choices.length ? providers.filter((p) => !p.ghost).length : 0} 厂商 · ${choices.length} 模型`,
+          `${providers.length} 厂商 · ${choices.length} 模型`,
         ),
       );
       const panel = h(
@@ -1127,6 +1132,8 @@ window.__ModuleLoader__.load({
           style: {
             left: `${panelLeft}px`,
             bottom: `${panelBottom}px`,
+            width: `${panelWidth}px`,
+            boxSizing: "border-box",
             maxHeight: `${Math.max(320, window.innerHeight - panelBottom - 16)}px`,
             transformOrigin: `50% calc(100% + ${panelBottom}px)`,
           },

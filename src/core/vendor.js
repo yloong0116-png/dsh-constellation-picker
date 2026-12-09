@@ -52,14 +52,6 @@ export const MODEL_FAMILIES = [
   { key: "ernie", test: /ernie/i },
 ];
 
-/** Vendors rendered as dimmed placeholders when the catalog does not have them. */
-export const EXPECTED = [
-  brand("OpenAI", "✦", "#10a37f", "#e8faf4", "#0b7a5f"),
-  brand("Gemini", "✧", "#8b5cf6", "#f2edff", "#6d3fe0"),
-  brand("Kimi", "◉", "#0ea5c4", "#e6fbff", "#0a7f97"),
-  brand("Claude", "❋", "#d97757", "#fdf0e9", "#b4532f"),
-].map((item, index) => ({ id: ["openai", "gemini", "kimi", "anthropic"][index], ...item }));
-
 /**
  * Resolve a provider to its branding. Exact id first, then a known vendor id
  * contained in the provider id, then the default with the provider's own name.

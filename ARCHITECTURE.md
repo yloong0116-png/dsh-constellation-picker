@@ -46,7 +46,7 @@
 2. `choices` = 扁平化所有 provider 下的模型，每个补上 `vendor` / `channel` / `rate` / `tier` / `badges`（Domain 纯函数）。`vendor` 先看模型名里的家族（网关下一个 provider 会给出多家模型），再看路由标签，最后才看 provider；`channel` 是 id 的 `/` 前缀，`rate` 是网关拼在名字末尾的计费倍率（永远不会当厂商）。
 3. `mergeRoutes` 把「同一厂商 + 同一归一化名字」的条目并成一张卡片，`routes` 按渠道优先级排序，`routes[0]` 决定卡片的 provider / model / reasoning。
 3. `visibleChoices` = 按搜索词过滤后的 `choices`。
-4. `providers` = 按厂商聚合的列；未接入的厂商用 `EXPECTED` 补暗态列。
+4. `providers` = 按厂商聚合的列；只有真正有模型的厂商才有列，没接入就不出现，也不占位。
 5. 渲染：列头（厂商）→ 卡片按三档顺序从列头开始连续排列，空档不占位。
 6. 点击卡片 → 有 `reasoning.efforts` 就开档位气泡，否则直接 `select({ provider, model })`。气泡顶部可切换线路，档位列表属于选中的那条线路。
 7. `select` 成功后目录 store 变化 → 组件重渲染 → 胶囊文案自动更新。
@@ -88,7 +88,7 @@ interface PickerProps {
 ## 目录与文件
 
 ```
-src/core/vendor.js       厂商品牌 + 未接入占位（纯数据 + vendorOf）
+src/core/vendor.js       厂商品牌 + 模型家族识别（纯数据 + vendorOf / modelVendor）
 src/core/classifier.js   三档分类 + 规格徽标（tierOf / badgesOf）
 src/core/reasoning.js    档位映射与文案（effortsOf / effortLabel）
 src/core/catalog.js      目录派生（toChoices / toProviders / filterChoices）
@@ -123,4 +123,4 @@ React 只是默认实现：`src/index.js` 里用 `useSyncExternalStore(controlle
 
 - UI 仍是单个组件文件（`src/index.js` 约 900 行），未按 Picker / Matrix / Card / Menu 拆分。
 - 配置是 JS 常量，未抽成 JSON + host 路由。
-- 面板未接入暗色变量，仍是白卡。
+- 面板与气泡已走 light / dark token，但仍未接 DSH 的 locale 服务。

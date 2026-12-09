@@ -7,7 +7,7 @@
  * Every model the host lists is selectable, so every model stays visible; the
  * column comes from the model's own family, the channel from its id prefix.
  */
-import { vendorOf, modelVendor, EXPECTED } from "./vendor.js";
+import { vendorOf, modelVendor } from "./vendor.js";
 import { tierOf, badgesOf } from "./classifier.js";
 
 const ROUTE_GROUP_ID = /^group\//i;
@@ -191,15 +191,15 @@ export function choiceOf(choices, current) {
 }
 
 /**
- * Group choices into vendor columns, appending dimmed placeholders for vendors
- * that are expected but not connected. Columns follow the model family, so a
+ * Group choices into vendor columns. Columns follow the model family, so a
  * gateway's routes join the vendor they belong to instead of piling up under
  * the gateway's own name.
+ *
+ * Only vendors that actually have a model get a column: a disconnected vendor
+ * is absent from the directory, so it is absent from the panel too.
  * @param {ReturnType<typeof toChoices>} choices
- * @param {{ limit?: number }} [options]
  */
-export function toProviders(choices, options = {}) {
-  const limit = options.limit ?? 7;
+export function toProviders(choices) {
   const order = [];
   const map = new Map();
   for (const choice of choices) {
@@ -210,16 +210,7 @@ export function toProviders(choices, options = {}) {
     }
     map.get(key).models.push(choice);
   }
-  const live = order.map((key) => map.get(key));
-  const ghosts = EXPECTED.filter((item) => !live.some((column) => column.vendor.label === item.label)).map((item) => ({
-    id: `ghost:${item.id}`,
-    vendor: item,
-    models: [],
-    ghost: true,
-  }));
-  // `limit` only reserves room for optional disconnected-vendor placeholders:
-  // a connected vendor is never dropped, however many columns there are.
-  return [...live, ...ghosts.slice(0, Math.max(0, limit - live.length))];
+  return order.map((key) => map.get(key));
 }
 
 /**

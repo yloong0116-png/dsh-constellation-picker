@@ -102,22 +102,39 @@ test("toChoices: joins vendor branding and classification", () => {
   assert.equal(choices[0].tier, "lite");
 });
 
-test("toProviders: appends ghost columns for expected vendors", () => {
-  const choices = toChoices([{ id: "deepseek-official", name: "DeepSeek", models: [{ id: "v4", name: "DeepSeek-V4" }] }]);
-  const providers = toProviders(choices);
-  assert.equal(providers[0].models.length, 1);
-  assert.ok(providers.some((column) => column.ghost), "expected vendor placeholder missing");
-  assert.ok(!providers.some((column) => column.ghost && column.vendor.label === "DeepSeek"));
+test("toProviders: removing a provider removes its column and leaves the native models", () => {
+  const native = { id: "deepseek-account", name: "DeepSeek", models: [{ id: "deepseek-v4", name: "DeepSeek-V4" }] };
+  const gateway = {
+    id: "magpie",
+    name: "Magpie",
+    models: [
+      { id: "moonshot/kimi-k3", name: "Kimi K3 · Kimi" },
+      { id: "zhipu/glm-5.4", name: "GLM-5.4 · Zhipu GLM" },
+    ],
+  };
+  const before = toProviders(toChoices([native, gateway]));
+  assert.deepEqual(before.map((column) => column.vendor.label), ["DeepSeek", "Kimi", "GLM"]);
+
+  const after = toProviders(toChoices([native]));
+  assert.deepEqual(after.map((column) => column.vendor.label), ["DeepSeek"], "a removed provider must leave nothing behind");
+  assert.deepEqual(after[0].models.map((choice) => choice.name), ["DeepSeek-V4"]);
 });
 
-test("toProviders: retains every connected vendor beyond the placeholder limit", () => {
+test("toProviders: a vendor without a model contributes no column", () => {
+  const choices = toChoices([{ id: "deepseek-official", name: "DeepSeek", models: [{ id: "v4", name: "DeepSeek-V4" }] }]);
+  const providers = toProviders(choices);
+  assert.equal(providers.length, 1, `only the connected vendor may appear: ${providers.map((p) => p.vendor.label).join(", ")}`);
+  assert.equal(providers[0].models.length, 1);
+});
+
+test("toProviders: every connected vendor gets a column, however many there are", () => {
   const groups = Array.from({ length: 9 }, (_, index) => ({
     id: `route-${index + 1}`,
     name: `Route ${index + 1}`,
     models: [{ id: `model-${index + 1}`, name: `Model ${index + 1}` }],
   }));
   const providers = toProviders(toChoices(groups));
-  assert.equal(providers.filter((column) => !column.ghost).length, 9);
+  assert.equal(providers.length, 9);
 });
 
 test("toChoices: every model the host lists stays selectable, gateway routes included", () => {
@@ -209,10 +226,8 @@ test("toProviders: columns follow the model vendor, so gateway routes join their
       },
     ]),
   );
-  const live = providers.filter((column) => !column.ghost);
-  assert.deepEqual(live.map((column) => column.vendor.label), ["DeepSeek", "Kimi"]);
-  assert.equal(live[0].models.length, 2, "the gateway route must land in the DeepSeek column");
-  assert.ok(!providers.some((column) => column.ghost && column.vendor.label === "Kimi"), "Kimi is connected through the gateway");
+  assert.deepEqual(providers.map((column) => column.vendor.label), ["DeepSeek", "Kimi"]);
+  assert.equal(providers[0].models.length, 2, "the gateway route must land in the DeepSeek column");
 });
 
 test("effortsOf: keeps all five gateway levels and reads off / xhigh on their own terms", () => {

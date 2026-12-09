@@ -58,13 +58,12 @@ export interface Vendor {
   ink: string;
 }
 
-/** One vendor column; `ghost` columns are placeholders for unconnected vendors. */
+/** One vendor column: only vendors that actually have a model get one. */
 export interface ProviderColumn {
   /** The vendor label; models of one vendor share a column across providers. */
   id: string;
   vendor: Vendor;
   models: ModelChoice[];
-  ghost?: boolean;
 }
 
 /** Raw directory state as published by DSH. */
