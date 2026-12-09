@@ -1296,7 +1296,9 @@ window.__ModuleLoader__.load({
                           setSubmenu((prev) => (prev ? { ...prev, routeIndex: index } : prev));
                         },
                       },
-                      item.channel || "直连",
+                      // A route without a channel prefix is a provider serving the
+                      // model directly; name that provider instead of a vague "直连".
+                      item.channel || item.providerName || item.provider,
                     ),
                   ),
                 )

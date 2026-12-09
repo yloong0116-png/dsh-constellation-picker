@@ -163,6 +163,15 @@ export function mergeRoutes(choices) {
   }
   return order.map((key) => {
     const merged = map.get(key);
+    // One entry per real route: the same provider/model twice is the same route,
+    // and a duplicated entry would otherwise render as a second identical chip.
+    const seen = new Set();
+    merged.routes = merged.routes.filter((route) => {
+      const id = `${route.provider}/${route.model}`;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
     merged.routes.sort((left, right) => channelRank(left.channel) - channelRank(right.channel));
     const primary = merged.routes[0];
     return {

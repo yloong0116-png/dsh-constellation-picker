@@ -268,6 +268,21 @@ test("filterChoices: also matches the gateway channel and the model id", () => {
   assert.equal(filterChoices(choices, "qwen").length, 1);
 });
 
+test("mergeRoutes: a duplicated catalog entry never becomes a second chip", () => {
+  const group = {
+    id: "magpie",
+    name: "Magpie",
+    models: [
+      { id: "deepseek/deepseek-flash", name: "DeepSeek-V4.1-Flash · DeepSeek" },
+      { id: "deepseek/deepseek-flash", name: "DeepSeek-V4.1-Flash · DeepSeek" },
+      { id: "workbuddy/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash · WorkBuddy" },
+    ],
+  };
+  const [choice] = toChoices([group]);
+  assert.equal(choice.routes.length, 2, `routes: ${choice.routes.map((r) => r.model).join(", ")}`);
+  assert.deepEqual(choice.routes.map((route) => route.channel), ["deepseek", "workbuddy"]);
+});
+
 test("mergeRoutes: one model over several channels becomes one choice", () => {
   const choices = toChoices([
     {
